@@ -2,18 +2,41 @@
 
 **Author:** Nalin
 
-AlphaConsensus is an original multi-agent financial research and investment decision system inspired by multi-agent trading literature (including BlackRock's AlphaAgents architecture). It combines **local semantic chunked PDF RAG (BM25 + MMR)**, **technical & valuation analytics**, **news sentiment scoring**, and a **2-round structured multi-agent debate** to produce a weighted non-zero `BUY` / `SELL` consensus signal.
+AlphaConsensus is an original multi-agent financial research and investment decision system implementing the **AlphaAgents** multi-agent debate architecture. It integrates **Semantic PDF RAG (BM25 + MMR)**, **fundamental & corporate filing extraction**, **valuation metrics**, **technical indicators**, **news sentiment**, and a **structured 2-round multi-agent debate** to produce a weighted non-zero `BUY` / `SELL` consensus signal.
 
-## Architecture
+📄 **Reference Paper:** [AlphaAgents: Large Language Model based Multi-Agents for Equity Portfolio Constructions (arXiv:2508.11152)](https://arxiv.org/abs/2508.11152) · Local copy: [docs/AlphaAgents_Paper.pdf](docs/AlphaAgents_Paper.pdf)
 
-- **4 Specialist Analyst Agents + Moderator + Consensus Engine ([agents.py](app/agents.py)):**
-  1. **Fundamental Analyst:** Queries uploaded PDF/research documents via MMR retrieval and evaluates balance-sheet/margin signals.
-  2. **Valuation Analyst:** Computes annualized return, annualized volatility, Sharpe ratio, and maximum drawdown.
-  3. **Technical Analyst:** Computes `SMA20`, `SMA50`, `EMA20`, `EMA50`, `RSI(14)`, `MACD`, and trend regime.
-  4. **Sentiment Analyst:** Scores news headline polarity and 30-day momentum.
-  5. **Moderator & Conclusion Engine:** Runs a 2-round argument-and-rebuttal debate across all 4 analysts and computes a weighted non-zero consensus score in `(-1, 1)`.
-- **Hybrid Execution:** Runs completely offline/free with deterministic quantitative scoring + local BM25/MMR RAG out of the box, and optionally enriches narratives & debate reasoning via **Google Gemini (`gemini-3.8-flash` via `google-genai`)** when `GEMINI_API_KEY` is set or **OpenAI** when `OPENAI_API_KEY` is set.
-- **FastAPI Backend & Interactive Web UI ([main.py](app/main.py), [static/](app/static/)):** Upload `.pdf`/`.txt`/`.md` reports, run analyses on any ticker (e.g., `AAPL`, `NVDA`, `RELIANCE.NS`), inspect the debate transcript, price/SMA chart, RAG citations, and persisted run history in SQLite.
+## Multi-Agent Workflow
+
+```mermaid
+flowchart LR
+    PDF["Official Filings / Uploaded PDFs"] --> RAG["Semantic Chunked RAG (BM25 + MMR)"]
+    MKT["6M Market Data + News"] --> VAL["Valuation Analyst (Return, Vol, Sharpe)"]
+    MKT --> TECH["Technical Analyst (SMA, EMA, RSI, MACD)"]
+    MKT --> SENT["Sentiment Analyst (Headline Polarity)"]
+    RAG --> FUND["Fundamental Analyst"]
+
+    FUND --> MOD["Moderator (2-Round Structured Debate)"]
+    VAL --> MOD
+    TECH --> MOD
+    SENT --> MOD
+
+    MOD --> CON["Conclusion Engine (Weighted Non-Zero Score in (-1, 1))"]
+```
+
+## Features
+
+- **4 Specialist Analyst Agents + 2 Meta-Agents ([agents.py](app/agents.py)):**
+  - **Fundamental Analyst:** Queries corporate filings (`company_assets/` or uploaded PDFs) using semantic chunked BM25 + MMR retrieval.
+  - **Valuation Analyst:** Computes annualized return, annualized volatility, Sharpe ratio, and maximum drawdown.
+  - **Technical Analyst:** Computes `SMA20`, `SMA50`, `EMA20`, `EMA50`, `RSI(14)`, `MACD`, and trend regime.
+  - **Sentiment Analyst:** Scores news headline polarity and 30-day momentum.
+  - **Moderator:** Enforces a 2-round opening argument + cross-examination rebuttal debate across all 4 analysts.
+  - **Conclusion Engine:** Computes a weighted non-zero consensus score in `(-1, 1)` (`ALPHA <score>`) and `BUY`/`SELL` recommendation.
+- **Official Corporate Filings Included (`company_assets/`):**
+  - Pre-loaded earnings releases and filings for `AAPL`, `BAJFINANCE.NS`, `BHARTIARTL.NS`, `GOOGL`, `HCLTECH.NS`, `HDFCBANK.NS`, `HINDUNILVR.NS`, `INFY.NS`, `ITC.NS`, `LICI.NS`, `LT.NS`, `MSFT`, `RELIANCE.NS`, `SBIN.NS`, `TCS.NS`, and `TSLA` (automatically matched when analyzing any of these tickers).
+- **Hybrid Execution:** Runs completely offline/free with deterministic quantitative scoring + local BM25/MMR RAG out of the box, and optionally enriches analyst arguments and debate synthesis via **Google Gemini (`gemini-3.8-flash` via `google-genai`)** when `GEMINI_API_KEY` is set or **OpenAI** when `OPENAI_API_KEY` is set.
+- **FastAPI Backend & Interactive Web UI ([main.py](app/main.py), [static/](app/static/)):** Upload custom `.pdf`/`.txt`/`.md` filings, inspect the live debate transcript, price/SMA chart, RAG citations, reference paper PDF, and persisted SQLite history.
 
 ## Quick Start
 

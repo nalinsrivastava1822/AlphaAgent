@@ -374,7 +374,7 @@
       docSelect.replaceChildren();
       const defOpt = document.createElement("option");
       defOpt.value = "";
-      defOpt.textContent = "Built-in Ticker Brief (Default)";
+      defOpt.textContent = "Auto-match Official Company Filing (or Brief)";
       docSelect.append(defOpt);
       (data.documents || []).forEach((d) => {
         const opt = document.createElement("option");

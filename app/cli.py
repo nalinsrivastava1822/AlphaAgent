@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from app.agents import run_multi_agent_analysis
+from app.config import find_company_filing
 from app.market import fetch_market_snapshot
 from app.rag import SemanticRAGIndex
 
@@ -25,9 +26,10 @@ def main() -> None:
     parser.add_argument("--json", action="store_true", help="Output full JSON result")
     args = parser.parse_args()
 
+    pdf_path = args.pdf or find_company_filing(args.stock)
     rag = (
-        SemanticRAGIndex.from_file(args.pdf)
-        if args.pdf is not None
+        SemanticRAGIndex.from_file(pdf_path)
+        if pdf_path is not None
         else SemanticRAGIndex.from_ticker_fallback(args.stock)
     )
     market = fetch_market_snapshot(args.stock, allow_live=not args.offline)

@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.agents import run_multi_agent_analysis
-from app.config import DEFAULT_TICKERS, UPLOADS_DIR, get_db_path
+from app.config import DEFAULT_TICKERS, PAPER_PATH, UPLOADS_DIR, find_company_filing, get_db_path
 from app.market import fetch_market_snapshot
 from app.rag import SemanticRAGIndex, chunk_pages, extract_pdf_pages
 from app.storage import (
@@ -88,6 +88,12 @@ def create_app(db_path: Path | None = None, uploads_dir: Path | None = None) -> 
     async def tickers() -> dict[str, list[str]]:
         return {"tickers": list(DEFAULT_TICKERS)}
 
+    @app.get("/api/paper", include_in_schema=False)
+    async def serve_paper() -> FileResponse:
+        if not PAPER_PATH.is_file():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reference paper not found.")
+        return FileResponse(PAPER_PATH, media_type="application/pdf", filename="AlphaAgents_Paper.pdf")
+
     @app.post("/api/upload-pdf", status_code=status.HTTP_201_CREATED)
     async def upload_document(
         file: UploadFile = File(...),
@@ -155,6 +161,7 @@ def create_app(db_path: Path | None = None, uploads_dir: Path | None = None) -> 
 
         rag_index: SemanticRAGIndex
         doc_meta: dict[str, Any] | None = None
+        resolved_doc_name: str | None = None
         if payload.document_id:
             doc_meta = get_document_record(conn, payload.document_id)
             if doc_meta is None:
@@ -163,8 +170,14 @@ def create_app(db_path: Path | None = None, uploads_dir: Path | None = None) -> 
                     detail="Uploaded document not found.",
                 )
             rag_index = SemanticRAGIndex.from_file(Path(doc_meta["file_path"]), doc_id=doc_meta["filename"])
+            resolved_doc_name = doc_meta["filename"]
         else:
-            rag_index = SemanticRAGIndex.from_ticker_fallback(clean_ticker)
+            official_pdf = find_company_filing(clean_ticker)
+            if official_pdf is not None:
+                rag_index = SemanticRAGIndex.from_file(official_pdf, doc_id=official_pdf.name)
+                resolved_doc_name = f"{official_pdf.name} (Official Filing)"
+            else:
+                rag_index = SemanticRAGIndex.from_ticker_fallback(clean_ticker)
 
         market = fetch_market_snapshot(clean_ticker, allow_live=payload.allow_live_data)
         result = run_multi_agent_analysis(
@@ -174,7 +187,7 @@ def create_app(db_path: Path | None = None, uploads_dir: Path | None = None) -> 
             llm_provider=payload.llm_provider,
         )
         result["document_id"] = payload.document_id
-        result["document_name"] = doc_meta["filename"] if doc_meta else None
+        result["document_name"] = resolved_doc_name
         analysis_id = save_analysis(conn, result)
         result["id"] = analysis_id
         return result

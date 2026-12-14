@@ -145,6 +145,12 @@ h1, h2, h3, p {
   color: var(--muted);
 }
 
+.header-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .pill {
   display: inline-flex;
   align-items: center;
@@ -284,6 +290,7 @@ select {
   border: 1px solid var(--border);
   font: inherit;
   font-weight: 600;
+  text-decoration: none;
   cursor: pointer;
 }
 

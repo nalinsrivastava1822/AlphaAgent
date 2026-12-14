@@ -20,6 +20,15 @@ def test_upload_analyze_and_history_endpoints(tmp_path: Path) -> None:
 
         assert client.get("/api/health").json() == {"status": "ok"}
         assert "AAPL" in client.get("/api/tickers").json()["tickers"]
+        assert client.get("/api/paper").status_code == 200
+
+        # Auto-match official corporate filing in company_assets/AAPL/AAPL.pdf
+        auto_res = client.post(
+            "/api/analyze",
+            json={"ticker": "AAPL", "llm_provider": "local", "allow_live_data": False},
+        )
+        assert auto_res.status_code == 200
+        assert auto_res.json()["document_name"] == "AAPL.pdf (Official Filing)"
 
         # Invalid extension rejected
         bad_up = client.post(
@@ -62,7 +71,7 @@ def test_upload_analyze_and_history_endpoints(tmp_path: Path) -> None:
 
         # History persistence check
         hist = client.get("/api/history").json()["analyses"]
-        assert len(hist) == 1
+        assert len(hist) == 2
         analysis_id = hist[0]["id"]
 
         loaded = client.get(f"/api/history/{analysis_id}")
