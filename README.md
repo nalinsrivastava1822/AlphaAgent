@@ -34,6 +34,8 @@ flowchart LR
   - **Moderator:** Enforces a 3-round structured debate (`Opening Thesis` → `Cross-Exam Challenge` → `Final Calibration`) across all 4 analysts.
   - **Conclusion Engine:** Computes a weighted non-zero consensus score in `(-1, 1)` (`ALPHA <score>`) and `BUY`/`SELL` recommendation.
 - **Walk-Forward Signal Backtester ([backtest.py](app/backtest.py)):** Evaluates rolling 5-day out-of-sample directional hit rate and strategy return vs buy-and-hold (`/api/backtest/{ticker}`).
+- **Multi-Stock Portfolio Optimizer ([portfolio.py](app/portfolio.py)):** Constructs risk-adjusted Long-Only or Long/Short portfolios across multiple tickers (`POST /api/portfolio`), computing covariance/correlation matrices, annualized volatility, and portfolio Sharpe ratio.
+- **Live SSE Progress & Memo Export ([main.py](app/main.py)):** Streams agent stages via Server-Sent Events (`/api/analyze/stream`) and exports downloadable Investment Committee Memos in Markdown (`/api/history/{id}/export.md`).
 - **Official Corporate Filings Included (`company_assets/`):**
   - Pre-loaded earnings releases and filings for `AAPL`, `BAJFINANCE.NS`, `BHARTIARTL.NS`, `GOOGL`, `HCLTECH.NS`, `HDFCBANK.NS`, `HINDUNILVR.NS`, `INFY.NS`, `ITC.NS`, `LICI.NS`, `LT.NS`, `MSFT`, `RELIANCE.NS`, `SBIN.NS`, `TCS.NS`, and `TSLA` (automatically matched when analyzing any of these tickers).
 - **Hybrid Execution:** Runs completely offline/free with deterministic quantitative scoring + local BM25/MMR RAG out of the box, and optionally enriches analyst arguments and debate synthesis via **Google Gemini (`gemini-3.8-flash` via `google-genai`)** when `GEMINI_API_KEY` is set or **OpenAI** when `OPENAI_API_KEY` is set.
@@ -59,9 +61,10 @@ flowchart LR
    uvicorn app.main:app --reload
    ```
    Open `http://127.0.0.1:8000/`.
-5. **Or run via CLI:**
+5. **Or run via CLI (single stock or multi-stock portfolio):**
    ```powershell
    python -m app.cli --stock RELIANCE.NS --offline
+   python -m app.cli --portfolio AAPL MSFT GOOGL RELIANCE.NS --strategy long_only --offline
    ```
 
 ## Running Tests

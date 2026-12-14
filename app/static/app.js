@@ -27,9 +27,11 @@
   const metaSource = document.getElementById("meta-source");
   const metaMode = document.getElementById("meta-mode");
   const metaDoc = document.getElementById("meta-doc");
+  const exportMemoLink = document.getElementById("export-memo-link");
 
   const analystCardsEl = document.getElementById("analyst-cards");
   const moderatorSummaryEl = document.getElementById("moderator-summary");
+  const convictionChartHost = document.getElementById("conviction-chart-host");
   const debateListEl = document.getElementById("debate-list");
   const techMetricsEl = document.getElementById("tech-metrics");
   const priceChartHost = document.getElementById("price-chart-host");
@@ -38,6 +40,14 @@
   const newsTbody = document.getElementById("news-tbody");
   const highlightsListEl = document.getElementById("highlights-list");
   const ragListEl = document.getElementById("rag-list");
+
+  const portfolioForm = document.getElementById("portfolio-form");
+  const portfolioTickersInput = document.getElementById("portfolio-tickers");
+  const portfolioStrategySelect = document.getElementById("portfolio-strategy");
+  const portfolioSubmit = document.getElementById("portfolio-submit");
+  const portfolioFeedback = document.getElementById("portfolio-feedback");
+  const portfolioMetricsEl = document.getElementById("portfolio-metrics");
+  const portfolioTbody = document.getElementById("portfolio-tbody");
 
   // Progress-ring attr() fallback for browsers without attr(value type(<number>))
   if (!CSS.supports("width: attr(value type(<number>))")) {
@@ -163,18 +173,21 @@
     return data;
   }
 
-  function renderPriceChart(ohlcv, sma20Val) {
+  function renderPriceChart(ohlcv, tech) {
     priceChartHost.replaceChildren();
     if (!ohlcv || ohlcv.length < 2) return;
 
     const svgNS = "http://www.w3.org/2000/svg";
     const width = 640;
     const height = 220;
-    const pad = 20;
+    const pad = 24;
 
     const closes = ohlcv.map((b) => b.close);
-    const minP = Math.min(...closes);
-    const maxP = Math.max(...closes);
+    const candidates = [...closes];
+    if (typeof tech?.bb_upper === "number") candidates.push(tech.bb_upper);
+    if (typeof tech?.bb_lower === "number") candidates.push(tech.bb_lower);
+    const minP = Math.min(...candidates);
+    const maxP = Math.max(...candidates);
     const span = Math.max(0.01, maxP - minP);
 
     const xFor = (i) => pad + (i / (closes.length - 1)) * (width - pad * 2);
@@ -184,6 +197,23 @@
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svg.setAttribute("role", "img");
     svg.setAttribute("aria-label", `Price chart from ${minP.toFixed(2)} to ${maxP.toFixed(2)}`);
+
+    const addRefLine = (val, stroke, dash) => {
+      if (typeof val !== "number") return;
+      const y = yFor(val).toFixed(1);
+      const l = document.createElementNS(svgNS, "line");
+      l.setAttribute("x1", String(pad));
+      l.setAttribute("x2", String(width - pad));
+      l.setAttribute("y1", y);
+      l.setAttribute("y2", y);
+      l.setAttribute("stroke", stroke);
+      if (dash) l.setAttribute("stroke-dasharray", dash);
+      svg.append(l);
+    };
+
+    addRefLine(tech?.bb_upper, "rgba(128,128,128,0.45)", "3 3");
+    addRefLine(tech?.sma20, "rgba(128,128,128,0.75)", "6 4");
+    addRefLine(tech?.bb_lower, "rgba(128,128,128,0.45)", "3 3");
 
     const pathD = closes
       .map((p, i) => `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(p).toFixed(1)}`)
@@ -196,19 +226,81 @@
     line.setAttribute("stroke-width", "2.2");
     svg.append(line);
 
-    if (typeof sma20Val === "number" && sma20Val >= minP && sma20Val <= maxP) {
-      const smaY = yFor(sma20Val).toFixed(1);
-      const smaLine = document.createElementNS(svgNS, "line");
-      smaLine.setAttribute("x1", String(pad));
-      smaLine.setAttribute("x2", String(width - pad));
-      smaLine.setAttribute("y1", smaY);
-      smaLine.setAttribute("y2", smaY);
-      smaLine.setAttribute("stroke", "gray");
-      smaLine.setAttribute("stroke-dasharray", "5 4");
-      svg.append(smaLine);
-    }
+    const labelMax = document.createElementNS(svgNS, "text");
+    labelMax.setAttribute("x", String(pad));
+    labelMax.setAttribute("y", "14");
+    labelMax.setAttribute("fill", "currentColor");
+    labelMax.setAttribute("font-size", "11");
+    labelMax.textContent = `High $${maxP.toFixed(2)}`;
 
+    const labelMin = document.createElementNS(svgNS, "text");
+    labelMin.setAttribute("x", String(pad));
+    labelMin.setAttribute("y", String(height - 6));
+    labelMin.setAttribute("fill", "currentColor");
+    labelMin.setAttribute("font-size", "11");
+    labelMin.textContent = `Low $${minP.toFixed(2)}`;
+
+    svg.append(labelMax, labelMin);
     priceChartHost.append(svg);
+  }
+
+  function renderConvictionChart(analysts) {
+    convictionChartHost.replaceChildren();
+    if (!analysts || !analysts.length) return;
+
+    const svgNS = "http://www.w3.org/2000/svg";
+    const width = 640;
+    const height = 170;
+    const labelW = 140;
+    const barArea = 210;
+    const centerX = labelW + barArea;
+
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "Analyst conviction comparison chart");
+
+    const axis = document.createElementNS(svgNS, "line");
+    axis.setAttribute("x1", String(centerX));
+    axis.setAttribute("x2", String(centerX));
+    axis.setAttribute("y1", "10");
+    axis.setAttribute("y2", String(height - 10));
+    axis.setAttribute("stroke", "gray");
+    axis.setAttribute("stroke-dasharray", "3 3");
+    svg.append(axis);
+
+    analysts.forEach((a, idx) => {
+      const y = 20 + idx * 36;
+      const score = Number(a.post_debate_score || 0);
+      const barW = Math.max(4, Math.abs(score) * (barArea - 20));
+      const x = score >= 0 ? centerX : centerX - barW;
+
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", "8");
+      label.setAttribute("y", String(y + 15));
+      label.setAttribute("fill", "currentColor");
+      label.setAttribute("font-size", "12");
+      label.textContent = a.title;
+
+      const rect = document.createElementNS(svgNS, "rect");
+      rect.setAttribute("x", x.toFixed(1));
+      rect.setAttribute("y", String(y));
+      rect.setAttribute("width", barW.toFixed(1));
+      rect.setAttribute("height", "20");
+      rect.setAttribute("rx", "4");
+      rect.setAttribute("fill", score >= 0 ? "#16794c" : "#c92a2a");
+
+      const val = document.createElementNS(svgNS, "text");
+      val.setAttribute("x", score >= 0 ? (x + barW + 6).toFixed(1) : (x - 44).toFixed(1));
+      val.setAttribute("y", String(y + 15));
+      val.setAttribute("fill", "currentColor");
+      val.setAttribute("font-size", "11");
+      val.textContent = `${score >= 0 ? "+" : ""}${score.toFixed(2)}`;
+
+      svg.append(label, rect, val);
+    });
+
+    convictionChartHost.append(svg);
   }
 
   function renderMetricBoxes(container, pairs) {
@@ -247,6 +339,12 @@
     metaMode.textContent = `Engine: ${data.engine_mode}`;
     metaDoc.textContent = `Doc: ${data.document_name || "Built-in Brief"}`;
     engineBadge.textContent = `${data.ticker} · ${c.recommendation}`;
+    if (data.id) {
+      exportMemoLink.href = `/api/history/${data.id}/export.md`;
+      exportMemoLink.hidden = false;
+    }
+
+    renderConvictionChart(data.analysts || []);
 
     // Analyst cards
     analystCardsEl.replaceChildren();
@@ -314,7 +412,7 @@
       ["MACD", `${tech.macd.toFixed(3)}`],
       ["MACD Hist", `${tech.macd_histogram.toFixed(3)}`],
     ]);
-    renderPriceChart(data.market_snapshot.ohlcv, tech.sma20);
+    renderPriceChart(data.market_snapshot.ohlcv, tech);
 
     // Valuation & Backtest
     const val = data.market_snapshot.valuation;
@@ -448,6 +546,41 @@
     }
   }
 
+  function runStreamingAnalysis(params) {
+    return new Promise((resolve, reject) => {
+      if (typeof EventSource === "undefined") {
+        reject(new Error("SSE unavailable"));
+        return;
+      }
+      const qs = new URLSearchParams(params);
+      const es = new EventSource(`/api/analyze/stream?${qs.toString()}`);
+
+      es.addEventListener("progress", (ev) => {
+        try {
+          const d = JSON.parse(ev.data);
+          engineBadge.textContent = d.message || "Running…";
+          setFeedback(analyzeFeedback, d.message || "", "");
+        } catch {
+          // ignore
+        }
+      });
+
+      es.addEventListener("complete", (ev) => {
+        es.close();
+        try {
+          resolve(JSON.parse(ev.data));
+        } catch (err) {
+          reject(err);
+        }
+      });
+
+      es.addEventListener("error", () => {
+        es.close();
+        reject(new Error("Stream interrupted"));
+      });
+    });
+  }
+
   analyzeForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     setFeedback(analyzeFeedback, "");
@@ -457,17 +590,28 @@
     }
     analyzeSubmit.disabled = true;
     engineBadge.textContent = "Analyzing…";
+    const reqObj = {
+      ticker: tickerInput.value.trim().toUpperCase(),
+      document_id: docSelect.value || "",
+      llm_provider: providerSelect.value,
+      allow_live_data: String(liveToggle.checked),
+    };
     try {
-      const result = await apiJson("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ticker: tickerInput.value.trim().toUpperCase(),
-          document_id: docSelect.value || null,
-          llm_provider: providerSelect.value,
-          allow_live_data: liveToggle.checked,
-        }),
-      });
+      let result;
+      try {
+        result = await runStreamingAnalysis(reqObj);
+      } catch {
+        result = await apiJson("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ticker: reqObj.ticker,
+            document_id: reqObj.document_id || null,
+            llm_provider: reqObj.llm_provider,
+            allow_live_data: liveToggle.checked,
+          }),
+        });
+      }
       renderAnalysis(result);
       setFeedback(analyzeFeedback, `Completed ${result.ticker} (${result.consensus.signal}).`, "success");
       await refreshHistory();
@@ -476,6 +620,66 @@
       engineBadge.textContent = "Error";
     } finally {
       analyzeSubmit.disabled = false;
+    }
+  });
+
+  portfolioForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    setFeedback(portfolioFeedback, "");
+    const rawTickers = portfolioTickersInput.value
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    if (rawTickers.length < 2) {
+      setFeedback(portfolioFeedback, "Enter at least 2 comma-separated tickers.", "error");
+      return;
+    }
+
+    portfolioSubmit.disabled = true;
+    try {
+      const data = await apiJson("/api/portfolio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tickers: rawTickers,
+          strategy: portfolioStrategySelect.value,
+          llm_provider: providerSelect.value,
+          allow_live_data: liveToggle.checked,
+        }),
+      });
+      const pm = data.portfolio_metrics;
+      renderMetricBoxes(portfolioMetricsEl, [
+        ["Expected Ann. Return", `${pm.expected_annual_return_pct.toFixed(2)}%`],
+        ["Portfolio Volatility", `${pm.annualized_volatility_pct.toFixed(2)}%`],
+        ["Portfolio Sharpe", `${pm.sharpe_ratio.toFixed(3)}`],
+        ["Gross / Net Exposure", `${pm.gross_exposure_pct}% / ${pm.net_exposure_pct}%`],
+      ]);
+
+      portfolioTbody.replaceChildren();
+      (data.allocations || []).forEach((row) => {
+        const tr = document.createElement("tr");
+        const cells = [
+          row.ticker,
+          row.side,
+          `${row.weight_pct.toFixed(2)}%`,
+          row.recommendation,
+          Number(row.consensus_score).toFixed(4),
+          `${row.annualized_return_pct.toFixed(2)}%`,
+          `${row.annualized_volatility_pct.toFixed(2)}%`,
+        ];
+        cells.forEach((txt, idx) => {
+          const td = document.createElement("td");
+          if ([2, 4, 5, 6].includes(idx)) td.className = "num";
+          td.textContent = String(txt);
+          tr.append(td);
+        });
+        portfolioTbody.append(tr);
+      });
+      setFeedback(portfolioFeedback, `Constructed ${data.strategy} portfolio across ${data.tickers.length} tickers.`, "success");
+    } catch (err) {
+      setFeedback(portfolioFeedback, err.message, "error");
+    } finally {
+      portfolioSubmit.disabled = false;
     }
   });
 

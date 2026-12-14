@@ -7,15 +7,24 @@ from pathlib import Path
 from app.agents import run_multi_agent_analysis
 from app.config import find_company_filing
 from app.market import fetch_market_snapshot
+from app.portfolio import construct_alpha_portfolio
 from app.rag import SemanticRAGIndex
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="AlphaConsensus — Multi-Agent Equity Research & Debate CLI"
+        description="AlphaConsensus — Multi-Agent Equity Research & Portfolio Construction CLI"
     )
-    parser.add_argument("--stock", required=True, help="Ticker symbol (e.g., AAPL, RELIANCE.NS)")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--stock", help="Single ticker symbol (e.g., AAPL, RELIANCE.NS)")
+    group.add_argument("--portfolio", nargs="+", help="List of tickers for portfolio construction")
     parser.add_argument("--pdf", type=Path, default=None, help="Optional path to research PDF/TXT")
+    parser.add_argument(
+        "--strategy",
+        choices=["long_only", "long_short"],
+        default="long_only",
+        help="Portfolio weighting strategy when using --portfolio",
+    )
     parser.add_argument(
         "--provider",
         choices=["auto", "local", "gemini", "openai"],
@@ -25,6 +34,30 @@ def main() -> None:
     parser.add_argument("--offline", action="store_true", help="Use deterministic fallback market data")
     parser.add_argument("--json", action="store_true", help="Output full JSON result")
     args = parser.parse_args()
+
+    if args.portfolio:
+        port = construct_alpha_portfolio(
+            tickers=args.portfolio,
+            strategy=args.strategy,
+            allow_live_data=not args.offline,
+            llm_provider=args.provider,
+        )
+        if args.json:
+            print(json.dumps(port, indent=2))
+            return
+        m = port["portfolio_metrics"]
+        print(f"=== AlphaConsensus Portfolio ({port['strategy']}) ===")
+        print(
+            f"Expected Return: {m['expected_annual_return_pct']:+.2f}% | "
+            f"Volatility: {m['annualized_volatility_pct']:.2f}% | Sharpe: {m['sharpe_ratio']:.3f}"
+        )
+        print("\n--- Target Allocations ---")
+        for a in port["allocations"]:
+            print(
+                f"  {a['ticker']:<14} {a['side']:<5} {a['weight_pct']:>6.2f}%  "
+                f"({a['recommendation']} {a['consensus_score']:+.4f})"
+            )
+        return
 
     pdf_path = args.pdf or find_company_filing(args.stock)
     rag = (

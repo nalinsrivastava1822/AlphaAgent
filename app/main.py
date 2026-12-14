@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile, status
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -14,6 +16,7 @@ from app.agents import run_multi_agent_analysis
 from app.backtest import run_walk_forward_backtest
 from app.config import DEFAULT_TICKERS, PAPER_PATH, UPLOADS_DIR, find_company_filing, get_db_path
 from app.market import fetch_market_snapshot
+from app.portfolio import construct_alpha_portfolio
 from app.rag import SemanticRAGIndex, chunk_pages, extract_pdf_pages
 from app.storage import (
     get_analysis_by_id,
@@ -34,6 +37,57 @@ class AnalyzeRequest(BaseModel):
     document_id: str | None = None
     llm_provider: str = Field(default="auto")
     allow_live_data: bool = True
+
+
+class PortfolioRequest(BaseModel):
+    tickers: list[str] = Field(min_length=2, max_length=12)
+    strategy: str = Field(default="long_only")
+    llm_provider: str = Field(default="local")
+    allow_live_data: bool = True
+
+
+def _format_markdown_memo(item: dict[str, Any]) -> str:
+    c = item["consensus"]
+    tech = item["market_snapshot"]["technicals"]
+    val = item["market_snapshot"]["valuation"]
+    bt = item.get("backtest") or {}
+
+    lines = [
+        f"# Investment Committee Memo — {item['ticker']}",
+        "",
+        f"- **Recommendation:** `{c['recommendation']}` ({c['conviction_pct']}% conviction)",
+        f"- **Signal:** `{c['signal']}`",
+        f"- **Engine:** {item['engine_mode']} | **Data:** {item['data_source']} | **Document:** {item.get('document_name') or 'Built-in Brief'}",
+        "",
+        "## Executive Rationale",
+        c["rationale"],
+        "",
+        "## Analyst Breakdown (Post-Debate)",
+        "| Agent | Stance | Score | Weight |",
+        "|---|---|---:|---:|",
+    ]
+    for a in item.get("analysts", []):
+        lines.append(
+            f"| {a['title']} | {a['post_debate_stance']} | {a['post_debate_score']:+.4f} | {a['weight']:.2f} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Technical & Valuation Snapshot",
+            f"- **Last Close:** ${tech['last_close']:.2f} ({tech['trend']})",
+            f"- **SMA20 / SMA50:** ${tech['sma20']:.2f} / ${tech['sma50']:.2f} | **RSI(14):** {tech['rsi14']:.1f} | **MACD Hist:** {tech['macd_histogram']:+.3f}",
+            f"- **Bollinger Bands:** ${tech['bb_lower']:.2f} – ${tech['bb_upper']:.2f} | **ATR(14):** ${tech['atr14']:.2f}",
+            f"- **Annualized Return / Vol:** {val['annualized_return']*100:.1f}% / {val['annualized_volatility']*100:.1f}% | **Sharpe:** {val['sharpe_ratio']:.2f} | **Sortino:** {val.get('sortino_ratio', 0):.2f} | **95% VaR:** {val.get('var_95', 0)*100:.2f}%",
+            f"- **Walk-Forward Backtest (5d):** Hit Rate {bt.get('hit_rate_pct', 0):.1f}% across {bt.get('observations', 0)} windows (Strategy {bt.get('strategy_return_pct', 0):.2f}% vs Buy & Hold {bt.get('buy_hold_return_pct', 0):.2f}%)",
+            "",
+            "## 3-Round Structured Debate",
+            f"**Moderator Summary:** {item['debate']['moderator_summary']}",
+            "",
+        ]
+    )
+    for t in item["debate"]["turns"]:
+        lines.append(f"- **Round {t['round']} · {t['speaker']} ({t['stance']} {t['score']:+.2f}):** {t['message']}")
+    return "\n".join(lines) + "\n"
 
 
 def create_app(db_path: Path | None = None, uploads_dir: Path | None = None) -> FastAPI:
@@ -221,6 +275,95 @@ def create_app(db_path: Path | None = None, uploads_dir: Path | None = None) -> 
         if item is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Analysis not found.")
         return JSONResponse(content=item)
+
+    @app.get("/api/history/{analysis_id}/export.md")
+    async def export_history_markdown(analysis_id: int) -> PlainTextResponse:
+        item = get_analysis_by_id(conn, analysis_id)
+        if item is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Analysis not found.")
+        md = _format_markdown_memo(item)
+        return PlainTextResponse(
+            content=md,
+            media_type="text/markdown",
+            headers={"Content-Disposition": f'attachment; filename="{item["ticker"]}_memo_{analysis_id}.md"'},
+        )
+
+    @app.get("/api/analyze/stream")
+    async def analyze_stream(
+        ticker: str,
+        document_id: str | None = None,
+        llm_provider: str = "auto",
+        allow_live_data: bool = True,
+    ) -> StreamingResponse:
+        clean_ticker = ticker.strip().upper()
+        if not clean_ticker.replace(".", "").replace("-", "").isalnum():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ticker must contain only letters, numbers, '.' or '-'.",
+            )
+
+        async def event_generator():
+            def _sse(event: str, data: dict[str, Any]) -> str:
+                return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+            yield _sse("progress", {"stage": "rag", "message": f"Indexing filings for {clean_ticker}…"})
+            await asyncio.sleep(0)
+
+            doc_meta: dict[str, Any] | None = None
+            resolved_doc_name: str | None = None
+            if document_id:
+                doc_meta = get_document_record(conn, document_id)
+                if doc_meta is None:
+                    yield _sse("error", {"detail": "Uploaded document not found."})
+                    return
+                rag_index = SemanticRAGIndex.from_file_cached(
+                    Path(doc_meta["file_path"]), conn=conn, doc_id=doc_meta["filename"]
+                )
+                resolved_doc_name = doc_meta["filename"]
+            else:
+                official_pdf = find_company_filing(clean_ticker)
+                if official_pdf is not None:
+                    rag_index = SemanticRAGIndex.from_file_cached(
+                        official_pdf, conn=conn, doc_id=official_pdf.name
+                    )
+                    resolved_doc_name = f"{official_pdf.name} (Official Filing)"
+                else:
+                    rag_index = SemanticRAGIndex.from_ticker_fallback(clean_ticker)
+
+            yield _sse("progress", {"stage": "market", "message": f"Computing technical, valuation & sentiment signals…"})
+            await asyncio.sleep(0)
+            market = fetch_market_snapshot(clean_ticker, allow_live=allow_live_data)
+
+            yield _sse("progress", {"stage": "debate", "message": "Running 4 analysts & 3-round Moderator debate…"})
+            await asyncio.sleep(0)
+            result = run_multi_agent_analysis(
+                ticker=clean_ticker,
+                market=market,
+                rag_index=rag_index,
+                llm_provider=llm_provider,
+            )
+            result["backtest"] = run_walk_forward_backtest(market["ohlcv"], clean_ticker)
+            result["document_id"] = document_id
+            result["document_name"] = resolved_doc_name
+            analysis_id = save_analysis(conn, result)
+            result["id"] = analysis_id
+
+            yield _sse("complete", result)
+
+        return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+    @app.post("/api/portfolio")
+    async def build_portfolio(payload: PortfolioRequest) -> dict[str, Any]:
+        try:
+            return construct_alpha_portfolio(
+                tickers=payload.tickers,
+                conn=conn,
+                strategy=payload.strategy,
+                allow_live_data=payload.allow_live_data,
+                llm_provider=payload.llm_provider,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     if STATIC_DIR.exists():
         app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
