@@ -8,7 +8,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.config import AGENT_WEIGHTS, get_gemini_api_key, get_openai_api_key
-from app.rag import SemanticRAGIndex
+from app.rag import SemanticRAGIndex, extract_financial_highlights
 
 FUNDAMENTAL_POS = {
     "growth", "expansion", "high", "strong", "resilient", "improved", "exceeded",
@@ -54,6 +54,7 @@ def _analyze_fundamental(
         f"{ticker} revenue earnings operating margin free cash flow debt guidance risk",
         top_k=4,
     )
+    highlights = extract_financial_highlights(rag_index.chunks)
     pos_hits = 0
     neg_hits = 0
     for p in passages:
@@ -74,7 +75,11 @@ def _analyze_fundamental(
 
     score = _nonzero_score(0.55 * rag_signal + ratio_adj + 0.12)
     stance = _stance_from_score(score)
-    top_quote = passages[0]["text"] if passages else "No research excerpts available."
+    top_quote = (
+        (highlights["revenue_cues"] or highlights["profit_cues"] or [passages[0]["text"]])[0]
+        if passages
+        else "No research excerpts available."
+    )
     opening = (
         f"Fundamental review of {ticker} supports a {stance} stance (conviction {abs(score):.2f}). "
         f"Retrieved filings highlight: \"{top_quote[:170]}{'...' if len(top_quote) > 170 else ''}\""
@@ -92,6 +97,7 @@ def _analyze_fundamental(
             "risk_cues": neg_hits,
             "profit_margins": fundamentals_info.get("profit_margins"),
             "revenue_growth": fundamentals_info.get("revenue_growth"),
+            "financial_highlights": highlights,
         },
         "citations": passages,
     }
@@ -211,34 +217,61 @@ def _run_deterministic_debate(ticker: str, analysts: list[dict[str, Any]]) -> di
             }
         )
 
-    # Round 2: Cross-Examination & Conviction Adjustment
+    # Round 2: Cross-Examination Challenges
+    for a in analysts:
+        if a["score"] > 0:
+            target = strongest_bear if bears else strongest_bull
+            challenge = (
+                f"Challenging {target['title']} ({target['stance']} {target['score']:+.2f}): "
+                f"does short-term {target['agent']} caution outweigh {ticker}'s underlying {a['agent']} strength?"
+                if bears
+                else f"Stress-testing consensus with {target['title']}: what downside catalyst could invalidate our {ticker} BUY thesis?"
+            )
+        else:
+            target = strongest_bull if bulls else strongest_bear
+            challenge = (
+                f"Challenging {target['title']} ({target['stance']} {target['score']:+.2f}): "
+                f"current {a['agent']} signals indicate elevated downside risk that bull assumptions may underprice."
+                if bulls
+                else f"Reinforcing risk review with {target['title']}: are there any early reversal signals in {ticker}?"
+            )
+        debate_turns.append(
+            {
+                "round": 2,
+                "speaker": a["title"],
+                "agent": a["agent"],
+                "stance": a["stance"],
+                "score": a["score"],
+                "message": challenge,
+            }
+        )
+
+    # Round 3: Final Rebuttal & Conviction Calibration
     for a in analysts:
         if a["score"] > 0:
             opponent = strongest_bear if bears else strongest_bull
             if bears:
                 rebuttal = (
-                    f"Addressing {opponent['title']}'s {opponent['stance']} caution ({opponent['score']:+.2f}): "
-                    f"my {a['agent']} signals remain intact, though I factor downside risk into a calibrated conviction."
+                    f"Responding to {opponent['title']}'s {opponent['stance']} challenge ({opponent['score']:+.2f}): "
+                    f"my {a['agent']} evidence remains constructive, with conviction calibrated for downside risk."
                 )
                 adjusted = _nonzero_score(a["score"] - 0.03, tie_bias=1.0)
             else:
                 rebuttal = (
-                    f"With all analysts aligned bullish on {ticker}, I stress-test execution and valuation drawdown risk "
-                    f"while maintaining a disciplined {a['stance']} view."
+                    f"Final calibration on {ticker}: maintaining {a['stance']} view while accounting for volatility and execution risk."
                 )
                 adjusted = _nonzero_score(a["score"] - 0.02, tie_bias=1.0)
         else:
             opponent = strongest_bull if bulls else strongest_bear
             if bulls:
                 rebuttal = (
-                    f"Challenging {opponent['title']}'s {opponent['stance']} thesis ({opponent['score']:+.2f}): "
-                    f"{a['agent']} risk indicators warn against chasing upside without stronger confirmation."
+                    f"Final rebuttal to {opponent['title']} ({opponent['score']:+.2f}): "
+                    f"{a['agent']} risk indicators still caution against chasing upside without confirmation."
                 )
                 adjusted = _nonzero_score(a["score"] + 0.03, tie_bias=-1.0)
             else:
                 rebuttal = (
-                    f"Across bearish consensus on {ticker}, any short-term bounce remains vulnerable until "
-                    f"{a['agent']} conditions stabilize."
+                    f"Final calibration on {ticker}: remaining {a['stance']} until {a['agent']} conditions stabilize."
                 )
                 adjusted = _nonzero_score(a["score"] + 0.02, tie_bias=-1.0)
 
@@ -247,7 +280,7 @@ def _run_deterministic_debate(ticker: str, analysts: list[dict[str, Any]]) -> di
         a["rebuttal"] = rebuttal
         debate_turns.append(
             {
-                "round": 2,
+                "round": 3,
                 "speaker": a["title"],
                 "agent": a["agent"],
                 "stance": a["post_debate_stance"],
@@ -259,7 +292,7 @@ def _run_deterministic_debate(ticker: str, analysts: list[dict[str, Any]]) -> di
     buy_count = sum(1 for a in analysts if a["post_debate_score"] > 0)
     sell_count = len(analysts) - buy_count
     moderator_summary = (
-        f"Moderator verified 2 debate rounds across all 4 analysts for {ticker}: "
+        f"Moderator verified 3 debate rounds (Opening, Challenge, Final Calibration) across all 4 analysts for {ticker}: "
         f"{buy_count} BUY vs {sell_count} SELL stances. "
         f"Primary bull anchor: {strongest_bull['title']} ({strongest_bull['score']:+.2f}); "
         f"primary risk anchor: {strongest_bear['title']} ({strongest_bear['score']:+.2f})."
@@ -393,7 +426,10 @@ def run_multi_agent_analysis(
                 a["rebuttal"] = narr.rebuttal
             for turn in debate["turns"]:
                 narr = mapping[turn["agent"]]
-                turn["message"] = narr.opening_argument if turn["round"] == 1 else narr.rebuttal
+                if turn["round"] == 1:
+                    turn["message"] = narr.opening_argument
+                elif turn["round"] == 3:
+                    turn["message"] = narr.rebuttal
             debate["moderator_summary"] = bundle.moderator_summary
             conclusion_rationale = bundle.conclusion_rationale
         else:

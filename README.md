@@ -27,12 +27,13 @@ flowchart LR
 ## Features
 
 - **4 Specialist Analyst Agents + 2 Meta-Agents ([agents.py](app/agents.py)):**
-  - **Fundamental Analyst:** Queries corporate filings (`company_assets/` or uploaded PDFs) using semantic chunked BM25 + MMR retrieval.
-  - **Valuation Analyst:** Computes annualized return, annualized volatility, Sharpe ratio, and maximum drawdown.
-  - **Technical Analyst:** Computes `SMA20`, `SMA50`, `EMA20`, `EMA50`, `RSI(14)`, `MACD`, and trend regime.
+  - **Fundamental Analyst:** Queries corporate filings (`company_assets/` or uploaded PDFs) using persistent SQLite-cached semantic chunked BM25 + MMR retrieval and extracts structured revenue/profit/cash highlights.
+  - **Valuation Analyst:** Computes annualized return, annualized volatility, Sharpe ratio, Sortino ratio, 95% daily VaR, and maximum drawdown.
+  - **Technical Analyst:** Computes `SMA20`, `SMA50`, `EMA20`, `EMA50`, `Bollinger Bands (20, 2σ)`, `ATR(14)`, `RSI(14)`, `MACD`, and trend regime.
   - **Sentiment Analyst:** Scores news headline polarity and 30-day momentum.
-  - **Moderator:** Enforces a 2-round opening argument + cross-examination rebuttal debate across all 4 analysts.
+  - **Moderator:** Enforces a 3-round structured debate (`Opening Thesis` → `Cross-Exam Challenge` → `Final Calibration`) across all 4 analysts.
   - **Conclusion Engine:** Computes a weighted non-zero consensus score in `(-1, 1)` (`ALPHA <score>`) and `BUY`/`SELL` recommendation.
+- **Walk-Forward Signal Backtester ([backtest.py](app/backtest.py)):** Evaluates rolling 5-day out-of-sample directional hit rate and strategy return vs buy-and-hold (`/api/backtest/{ticker}`).
 - **Official Corporate Filings Included (`company_assets/`):**
   - Pre-loaded earnings releases and filings for `AAPL`, `BAJFINANCE.NS`, `BHARTIARTL.NS`, `GOOGL`, `HCLTECH.NS`, `HDFCBANK.NS`, `HINDUNILVR.NS`, `INFY.NS`, `ITC.NS`, `LICI.NS`, `LT.NS`, `MSFT`, `RELIANCE.NS`, `SBIN.NS`, `TCS.NS`, and `TSLA` (automatically matched when analyzing any of these tickers).
 - **Hybrid Execution:** Runs completely offline/free with deterministic quantitative scoring + local BM25/MMR RAG out of the box, and optionally enriches analyst arguments and debate synthesis via **Google Gemini (`gemini-3.8-flash` via `google-genai`)** when `GEMINI_API_KEY` is set or **OpenAI** when `OPENAI_API_KEY` is set.

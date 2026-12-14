@@ -31,6 +31,15 @@ CREATE TABLE IF NOT EXISTS analyses (
 );
 
 CREATE INDEX IF NOT EXISTS idx_analyses_created ON analyses(id DESC);
+
+CREATE TABLE IF NOT EXISTS document_chunks (
+    cache_key TEXT NOT NULL,
+    doc_id TEXT NOT NULL,
+    page INTEGER NOT NULL,
+    chunk_index INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    PRIMARY KEY (cache_key, chunk_index)
+);
 """
 
 
@@ -130,3 +139,31 @@ def get_analysis_by_id(conn: sqlite3.Connection, analysis_id: int) -> dict[str, 
     payload["id"] = int(row["id"])
     payload["created_at"] = row["created_at"]
     return payload
+
+
+def load_cached_chunks(conn: sqlite3.Connection, cache_key: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT doc_id, page, chunk_index, text
+        FROM document_chunks
+        WHERE cache_key = ?
+        ORDER BY chunk_index ASC
+        """,
+        (cache_key,),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def save_cached_chunks(
+    conn: sqlite3.Connection,
+    cache_key: str,
+    chunks: list[tuple[str, int, int, str]],
+) -> None:
+    conn.executemany(
+        """
+        INSERT OR REPLACE INTO document_chunks (cache_key, doc_id, page, chunk_index, text)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        [(cache_key, doc_id, page, idx, txt) for (doc_id, page, idx, txt) in chunks],
+    )
+    conn.commit()

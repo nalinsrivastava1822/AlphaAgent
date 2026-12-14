@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.agents import run_multi_agent_analysis
+from app.backtest import run_walk_forward_backtest
 from app.config import DEFAULT_TICKERS, PAPER_PATH, UPLOADS_DIR, find_company_filing, get_db_path
 from app.market import fetch_market_snapshot
 from app.rag import SemanticRAGIndex, chunk_pages, extract_pdf_pages
@@ -169,12 +170,16 @@ def create_app(db_path: Path | None = None, uploads_dir: Path | None = None) -> 
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="Uploaded document not found.",
                 )
-            rag_index = SemanticRAGIndex.from_file(Path(doc_meta["file_path"]), doc_id=doc_meta["filename"])
+            rag_index = SemanticRAGIndex.from_file_cached(
+                Path(doc_meta["file_path"]), conn=conn, doc_id=doc_meta["filename"]
+            )
             resolved_doc_name = doc_meta["filename"]
         else:
             official_pdf = find_company_filing(clean_ticker)
             if official_pdf is not None:
-                rag_index = SemanticRAGIndex.from_file(official_pdf, doc_id=official_pdf.name)
+                rag_index = SemanticRAGIndex.from_file_cached(
+                    official_pdf, conn=conn, doc_id=official_pdf.name
+                )
                 resolved_doc_name = f"{official_pdf.name} (Official Filing)"
             else:
                 rag_index = SemanticRAGIndex.from_ticker_fallback(clean_ticker)
@@ -186,11 +191,25 @@ def create_app(db_path: Path | None = None, uploads_dir: Path | None = None) -> 
             rag_index=rag_index,
             llm_provider=payload.llm_provider,
         )
+        result["backtest"] = run_walk_forward_backtest(market["ohlcv"], clean_ticker)
         result["document_id"] = payload.document_id
         result["document_name"] = resolved_doc_name
         analysis_id = save_analysis(conn, result)
         result["id"] = analysis_id
         return result
+
+    @app.get("/api/backtest/{ticker}")
+    async def backtest_ticker(ticker: str, allow_live_data: bool = True, horizon: int = 5) -> dict[str, Any]:
+        clean_ticker = ticker.strip().upper()
+        if not clean_ticker.replace(".", "").replace("-", "").isalnum():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ticker must contain only letters, numbers, '.' or '-'.",
+            )
+        market = fetch_market_snapshot(clean_ticker, allow_live=allow_live_data)
+        return run_walk_forward_backtest(
+            market["ohlcv"], clean_ticker, horizon=max(1, min(horizon, 20))
+        )
 
     @app.get("/api/history")
     async def history(limit: int = 20) -> dict[str, Any]:

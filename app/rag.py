@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import math
 import re
+import sqlite3
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,7 +11,20 @@ from typing import Any
 
 from pypdf import PdfReader
 
+from app.storage import load_cached_chunks, save_cached_chunks
+
 TOKEN_RE = re.compile(r"[a-z0-9]{2,}")
+
+FINANCIAL_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "revenue": ("sales", "turnover", "topline"),
+    "profit": ("income", "earnings", "ebitda", "pat"),
+    "earnings": ("profit", "income", "eps"),
+    "margin": ("margins", "ebitda", "profitability"),
+    "cash": ("liquidity", "fcf", "flow"),
+    "debt": ("leverage", "borrowings", "liabilities"),
+    "risk": ("risks", "headwind", "headwinds", "uncertainty"),
+    "guidance": ("outlook", "forecast", "expectations"),
+}
 
 DEFAULT_FINANCIAL_KB: dict[str, list[str]] = {
     "AAPL": [
@@ -163,6 +178,41 @@ class SemanticRAGIndex:
         return cls(chunks)
 
     @classmethod
+    def from_file_cached(
+        cls,
+        file_path: Path,
+        conn: sqlite3.Connection,
+        doc_id: str | None = None,
+    ) -> "SemanticRAGIndex":
+        stat = file_path.stat()
+        cache_key = hashlib.sha256(
+            f"{file_path.resolve()}::{stat.st_size}::{stat.st_mtime_ns}".encode("utf-8")
+        ).hexdigest()[:24]
+        cached = load_cached_chunks(conn, cache_key)
+        if cached:
+            return cls(
+                [
+                    DocumentChunk(
+                        doc_id=r["doc_id"],
+                        page=int(r["page"]),
+                        chunk_index=int(r["chunk_index"]),
+                        text=r["text"],
+                    )
+                    for r in cached
+                ]
+            )
+        resolved_doc = doc_id or file_path.name
+        pages = extract_pdf_pages(file_path)
+        chunks = chunk_pages(resolved_doc, pages)
+        if chunks:
+            save_cached_chunks(
+                conn,
+                cache_key,
+                [(c.doc_id, c.page, c.chunk_index, c.text) for c in chunks],
+            )
+        return cls(chunks)
+
+    @classmethod
     def from_ticker_fallback(cls, ticker: str) -> "SemanticRAGIndex":
         notes = DEFAULT_FINANCIAL_KB.get(
             ticker.upper(),
@@ -210,7 +260,10 @@ class SemanticRAGIndex:
             return []
 
         q_tokens = _tokenize(query)
-        raw_scores = self._bm25_scores(q_tokens)
+        expanded: list[str] = list(q_tokens)
+        for tok in q_tokens:
+            expanded.extend(FINANCIAL_SYNONYMS.get(tok, ()))
+        raw_scores = self._bm25_scores(expanded)
         max_score = max(raw_scores) if raw_scores else 0.0
 
         # If query has no lexical overlap, fall back to leading document chunks
@@ -264,3 +317,24 @@ class SemanticRAGIndex:
             }
             for i in selected
         ]
+
+
+def extract_financial_highlights(chunks: list[DocumentChunk]) -> dict[str, list[str]]:
+    """Extract structured financial statement cues (revenue, profit, cash, debt) from chunks."""
+    patterns = {
+        "revenue_cues": re.compile(r"[^.]*\b(?:revenue|sales|turnover)\b[^.]*\.", re.I),
+        "profit_cues": re.compile(r"[^.]*\b(?:net income|net profit|ebitda|operating income|eps)\b[^.]*\.", re.I),
+        "cash_debt_cues": re.compile(r"[^.]*\b(?:cash flow|free cash|net cash|total debt|net debt)\b[^.]*\.", re.I),
+    }
+    highlights: dict[str, list[str]] = {k: [] for k in patterns}
+    for ch in chunks:
+        for key, pat in patterns.items():
+            if len(highlights[key]) >= 2:
+                continue
+            for m in pat.findall(ch.text):
+                cleaned = m.strip()
+                if 25 <= len(cleaned) <= 220 and cleaned not in highlights[key]:
+                    highlights[key].append(cleaned)
+                    if len(highlights[key]) >= 2:
+                        break
+    return highlights

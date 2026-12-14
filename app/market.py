@@ -161,7 +161,7 @@ def fetch_market_snapshot(ticker: str, allow_live: bool = True) -> dict[str, Any
 
     closes = [bar["close"] for bar in ohlcv]
     valuation = compute_valuation_metrics(closes)
-    technicals = compute_technical_indicators(closes)
+    technicals = compute_technical_indicators(closes, ohlcv=ohlcv)
 
     if not news_items:
         news_items = _generate_sample_news(sym, valuation["return_30d"])
@@ -188,14 +188,41 @@ def _ema_series(values: list[float], period: int) -> list[float]:
     return emas
 
 
-def compute_technical_indicators(closes: list[float]) -> dict[str, Any]:
+def compute_technical_indicators(
+    closes: list[float], ohlcv: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     last_close = closes[-1]
-    sma20 = sum(closes[-20:]) / min(20, len(closes))
-    sma50 = sum(closes[-50:]) / min(50, len(closes))
+    window20 = closes[-min(20, len(closes)) :]
+    sma20 = sum(window20) / len(window20)
+    sma50 = sum(closes[-min(50, len(closes)) :]) / min(50, len(closes))
     ema20_vals = _ema_series(closes, 20)
     ema50_vals = _ema_series(closes, 50)
     ema20 = ema20_vals[-1]
     ema50 = ema50_vals[-1]
+
+    # Bollinger Bands (20, 2 sigma)
+    bb_var = sum((x - sma20) ** 2 for x in window20) / max(1, len(window20))
+    bb_std = math.sqrt(bb_var)
+    bb_upper = sma20 + 2.0 * bb_std
+    bb_lower = sma20 - 2.0 * bb_std
+
+    # ATR (14-day) using high/low/prev_close when OHLCV bars are provided
+    if ohlcv and len(ohlcv) >= 2:
+        trs: list[float] = []
+        for i in range(1, len(ohlcv)):
+            hi = float(ohlcv[i]["high"])
+            lo = float(ohlcv[i]["low"])
+            prev_c = float(ohlcv[i - 1]["close"])
+            trs.append(max(hi - lo, abs(hi - prev_c), abs(lo - prev_c)))
+        atr_slice = trs[-min(14, len(trs)) :]
+        atr14 = sum(atr_slice) / len(atr_slice)
+    else:
+        diffs = [abs(closes[i] - closes[i - 1]) for i in range(1, len(closes))]
+        atr_slice = diffs[-min(14, len(diffs)) :] or [0.0]
+        atr14 = sum(atr_slice) / len(atr_slice)
+
+    period_high = max(closes)
+    period_low = min(closes)
 
     # RSI (14-day Wilder smoothing)
     period = 14
@@ -235,6 +262,11 @@ def compute_technical_indicators(closes: list[float]) -> dict[str, Any]:
         "sma50": round(sma50, 2),
         "ema20": round(ema20, 2),
         "ema50": round(ema50, 2),
+        "bb_upper": round(bb_upper, 2),
+        "bb_lower": round(bb_lower, 2),
+        "atr14": round(atr14, 2),
+        "period_high": round(period_high, 2),
+        "period_low": round(period_low, 2),
         "rsi14": round(rsi14, 2),
         "macd": round(macd_line, 4),
         "macd_signal": round(macd_signal, 4),
@@ -270,6 +302,14 @@ def compute_valuation_metrics(closes: list[float]) -> dict[str, Any]:
     risk_free = 0.04
     sharpe = (ann_return - risk_free) / ann_vol if ann_vol > 1e-9 else 0.0
 
+    downside_sq = [min(0.0, r) ** 2 for r in daily_returns]
+    downside_vol = math.sqrt(sum(downside_sq) / max(1, len(downside_sq))) * math.sqrt(252)
+    sortino = (ann_return - risk_free) / downside_vol if downside_vol > 1e-9 else 0.0
+
+    sorted_r = sorted(daily_returns)
+    var_idx = max(0, int(0.05 * len(sorted_r)))
+    var_95 = sorted_r[var_idx]
+
     peak = closes[0]
     max_dd = 0.0
     for p in closes:
@@ -288,6 +328,8 @@ def compute_valuation_metrics(closes: list[float]) -> dict[str, Any]:
         "annualized_return": round(ann_return, 4),
         "annualized_volatility": round(ann_vol, 4),
         "sharpe_ratio": round(sharpe, 3),
+        "sortino_ratio": round(sortino, 3),
+        "var_95": round(var_95, 4),
         "max_drawdown": round(max_dd, 4),
         "return_30d": round(return_30d, 4),
         "period_return": round(period_return, 4),

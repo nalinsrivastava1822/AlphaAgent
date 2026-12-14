@@ -34,7 +34,9 @@
   const techMetricsEl = document.getElementById("tech-metrics");
   const priceChartHost = document.getElementById("price-chart-host");
   const valMetricsEl = document.getElementById("val-metrics");
+  const backtestMetricsEl = document.getElementById("backtest-metrics");
   const newsTbody = document.getElementById("news-tbody");
+  const highlightsListEl = document.getElementById("highlights-list");
   const ragListEl = document.getElementById("rag-list");
 
   // Progress-ring attr() fallback for browsers without attr(value type(<number>))
@@ -306,20 +308,32 @@
       ["SMA 20", `$${tech.sma20.toFixed(2)}`],
       ["SMA 50", `$${tech.sma50.toFixed(2)}`],
       ["EMA 20", `$${tech.ema20.toFixed(2)}`],
+      ["BB Upper / Lower", `$${tech.bb_upper.toFixed(2)} / $${tech.bb_lower.toFixed(2)}`],
+      ["ATR (14)", `$${tech.atr14.toFixed(2)}`],
       ["RSI (14)", `${tech.rsi14.toFixed(1)}`],
       ["MACD", `${tech.macd.toFixed(3)}`],
       ["MACD Hist", `${tech.macd_histogram.toFixed(3)}`],
     ]);
     renderPriceChart(data.market_snapshot.ohlcv, tech.sma20);
 
-    // Valuation & News
+    // Valuation & Backtest
     const val = data.market_snapshot.valuation;
     renderMetricBoxes(valMetricsEl, [
       ["Annualized Return", `${(val.annualized_return * 100).toFixed(1)}%`],
       ["Annualized Vol", `${(val.annualized_volatility * 100).toFixed(1)}%`],
       ["Sharpe Ratio", `${val.sharpe_ratio.toFixed(2)}`],
+      ["Sortino Ratio", `${(val.sortino_ratio ?? 0).toFixed(2)}`],
+      ["95% Daily VaR", `${((val.var_95 ?? 0) * 100).toFixed(2)}%`],
       ["Max Drawdown", `${(val.max_drawdown * 100).toFixed(1)}%`],
       ["30D Return", `${(val.return_30d * 100).toFixed(1)}%`],
+    ]);
+
+    const bt = data.backtest || {};
+    renderMetricBoxes(backtestMetricsEl, [
+      ["Directional Hit Rate", `${Number(bt.hit_rate_pct || 0).toFixed(1)}%`],
+      ["Strategy Return", `${Number(bt.strategy_return_pct || 0).toFixed(2)}%`],
+      ["Buy & Hold Return", `${Number(bt.buy_hold_return_pct || 0).toFixed(2)}%`],
+      ["Walk-Forward Windows", `${bt.observations || 0}`],
     ]);
 
     newsTbody.replaceChildren();
@@ -336,9 +350,24 @@
       newsTbody.append(tr);
     });
 
-    // RAG citations
+    // RAG citations & extracted highlights
+    highlightsListEl.replaceChildren();
     ragListEl.replaceChildren();
     const fundamental = (data.analysts || []).find((a) => a.agent === "fundamental");
+    const hl = fundamental?.metrics?.financial_highlights || {};
+    Object.entries(hl).forEach(([category, items]) => {
+      (items || []).forEach((line) => {
+        const li = document.createElement("li");
+        li.className = "rag-item";
+        const tag = document.createElement("strong");
+        tag.textContent = category.replaceAll("_", " ").toUpperCase();
+        const txt = document.createElement("p");
+        txt.textContent = line;
+        li.append(tag, txt);
+        highlightsListEl.append(li);
+      });
+    });
+
     (fundamental?.citations || []).forEach((cit) => {
       const li = document.createElement("li");
       li.className = "rag-item";

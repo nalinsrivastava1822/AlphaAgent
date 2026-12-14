@@ -67,7 +67,13 @@ def test_upload_analyze_and_history_endpoints(tmp_path: Path) -> None:
         assert body["ticker"] == "RELIANCE.NS"
         assert body["document_name"] == "reliance_note.txt"
         assert body["consensus"]["score"] != 0.0
-        assert len(body["debate"]["turns"]) == 8
+        assert len(body["debate"]["turns"]) == 12
+        assert body["backtest"]["observations"] > 0
+
+        # Dedicated backtest endpoint
+        bt_res = client.get("/api/backtest/AAPL?allow_live_data=false&horizon=5")
+        assert bt_res.status_code == 200
+        assert bt_res.json()["ticker"] == "AAPL"
 
         # History persistence check
         hist = client.get("/api/history").json()["analyses"]

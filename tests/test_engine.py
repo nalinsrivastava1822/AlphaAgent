@@ -58,10 +58,10 @@ def test_multi_agent_debate_and_nonzero_consensus(tmp_path: Path) -> None:
     assert result["engine_mode"] == "deterministic"
     assert len(result["analysts"]) == 4
 
-    # Each analyst spoke in both Round 1 and Round 2
+    # Each analyst spoke across all 3 debate rounds (Opening, Challenge, Final Calibration)
     turns = result["debate"]["turns"]
-    assert len(turns) == 8
-    assert [t["round"] for t in turns] == [1, 1, 1, 1, 2, 2, 2, 2]
+    assert len(turns) == 12
+    assert [t["round"] for t in turns] == [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]
 
     score = result["consensus"]["score"]
     assert -1.0 < score < 1.0
