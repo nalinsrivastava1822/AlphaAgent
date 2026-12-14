@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>AlphaConsensus — Multi-Agent Equity Research &amp; Debate</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">AC</span>
+      <div>
+        <h1>AlphaConsensus</h1>
+        <p class="subtitle">Multi-Agent Financial Research, Semantic RAG &amp; Structured Debate</p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <span id="engine-badge" class="pill">Ready</span>
+    </div>
+  </header>
+
+  <main class="layout-grid">
+    <!-- Left Sidebar: Analysis Configuration & History -->
+    <aside class="sidebar-stack" aria-label="Research controls and history">
+      <section class="card">
+        <h2 id="analyze-heading">Run Multi-Agent Analysis</h2>
+        <form id="analyze-form" action="/api/analyze" method="POST" aria-labelledby="analyze-heading" novalidate>
+          <div class="field">
+            <label for="ticker-input">Stock Ticker <span aria-hidden="true">*</span></label>
+            <span id="ticker-hint" class="hint">Example: AAPL, MSFT, NVDA, RELIANCE.NS</span>
+            <input
+              type="text"
+              id="ticker-input"
+              name="ticker"
+              list="ticker-suggestions"
+              value="AAPL"
+              required
+              pattern="[A-Za-z0-9.-]{1,20}"
+              autocorrect="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              enterkeyhint="done"
+              aria-describedby="ticker-hint"
+              aria-invalid="false"
+              data-error="ticker-error"
+            >
+            <datalist id="ticker-suggestions"></datalist>
+            <div id="ticker-error" class="error-msg">
+              <span role="img" aria-label="Error">!</span> Enter a valid ticker using letters, numbers, dots, or hyphens.
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="doc-select">Research Document (RAG Context)</label>
+            <select id="doc-select" name="document_id">
+              <option value="">Built-in Ticker Brief (Default)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="provider-select">Reasoning Engine</label>
+            <select id="provider-select" name="llm_provider">
+              <option value="auto">Auto (Gemini/OpenAI if key set, else Local)</option>
+              <option value="local">Local Deterministic + BM25/MMR RAG</option>
+              <option value="gemini">Google Gemini (gemini-3.8-flash)</option>
+              <option value="openai">OpenAI (gpt-4o-mini)</option>
+            </select>
+          </div>
+
+          <div class="checkbox-row">
+            <input type="checkbox" id="live-data-toggle" name="allow_live_data" checked>
+            <label for="live-data-toggle">Fetch live market data (falls back offline automatically)</label>
+          </div>
+
+          <div id="analyze-feedback" class="form-feedback" role="status" aria-live="polite"></div>
+          <button id="analyze-submit" type="submit" class="btn btn-primary btn-block">Run Multi-Agent Debate</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2 id="upload-heading">Upload Financial PDF / Report</h2>
+        <form id="upload-form" action="/api/upload-pdf" method="POST" enctype="multipart/form-data" aria-labelledby="upload-heading" novalidate>
+          <div class="field">
+            <label for="pdf-file">Research File (.pdf, .txt, .md) <span aria-hidden="true">*</span></label>
+            <input
+              type="file"
+              id="pdf-file"
+              name="file"
+              accept=".pdf,.txt,.md"
+              required
+              aria-invalid="false"
+              data-error="pdf-error"
+            >
+            <div id="pdf-error" class="error-msg">
+              <span role="img" aria-label="Error">!</span> Select a PDF, TXT, or MD file (max 15 MB).
+            </div>
+          </div>
+          <div id="upload-feedback" class="form-feedback" role="status" aria-live="polite"></div>
+          <button id="upload-submit" type="submit" class="btn btn-secondary btn-block">Index Document for RAG</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 id="history-heading">Recent Analyses</h2>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="history-heading" class="table-wrapper">
+          <table class="data-table history-table">
+            <thead>
+              <tr>
+                <th>Ticker</th>
+                <th>Call</th>
+                <th class="num">Score</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </aside>
+
+    <!-- Main Content: Consensus Banner, Analyst Cards, and Tabbed Deep Dive -->
+    <section class="main-stack" aria-label="Analysis results">
+      <article class="card consensus-card">
+        <div class="consensus-summary">
+          <div class="progress-ring-wrapper">
+            <progress
+              id="consensus-ring"
+              value="0"
+              max="100"
+              aria-label="Consensus conviction"
+              aria-valuetext="0%"
+              class="progress-ring"
+            ></progress>
+            <div class="progress-ring-content" aria-hidden="true">
+              <strong id="ring-rec">—</strong>
+              <span id="ring-pct">0%</span>
+            </div>
+          </div>
+
+          <div class="consensus-details">
+            <div class="consensus-topline">
+              <h2 id="result-ticker">Run an analysis to begin</h2>
+              <span id="result-signal" class="signal-chip">ALPHA —</span>
+            </div>
+            <p id="result-rationale" class="rationale-text">
+              Select a ticker and optionally attach a financial PDF report. Four specialist agents (Fundamental, Valuation, Technical, and Sentiment) will analyze the data, debate across two rounds, and compute a weighted BUY/SELL score.
+            </p>
+            <div class="meta-row">
+              <span id="meta-source" class="pill">Data: —</span>
+              <span id="meta-mode" class="pill">Engine: —</span>
+              <span id="meta-doc" class="pill">Doc: Default Brief</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <section class="analyst-grid" id="analyst-cards" aria-label="Analyst agent stances"></section>
+
+      <section class="card tabs-card" aria-label="Detailed research panels">
+        <div class="tabs">
+          <div class="tablist" focusgroup="tablist nomemory" aria-label="Analysis views">
+            <button type="button" id="tab-debate" role="tab" aria-selected="true" focusgroupstart>Structured Debate</button>
+            <button type="button" id="tab-technicals" role="tab" aria-selected="false">Price &amp; Technicals</button>
+            <button type="button" id="tab-valuation" role="tab" aria-selected="false">Valuation &amp; News</button>
+            <button type="button" id="tab-rag" role="tab" aria-selected="false">RAG Evidence</button>
+          </div>
+
+          <div class="tab-panels">
+            <div role="tabpanel" aria-labelledby="tab-debate" tabindex="0">
+              <div class="tab-panel-inner">
+                <p id="moderator-summary" class="moderator-box">Run an analysis to view the 2-round structured debate.</p>
+                <ol id="debate-list" class="debate-timeline"></ol>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="tab-technicals" hidden="until-found">
+              <div class="tab-panel-inner">
+                <div id="tech-metrics" class="metrics-grid"></div>
+                <figure class="chart-figure">
+                  <figcaption class="hint">60-Day Close Price &amp; SMA(20) Trajectory</figcaption>
+                  <div id="price-chart-host" class="chart-host"></div>
+                </figure>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="tab-valuation" hidden="until-found">
+              <div class="tab-panel-inner">
+                <div id="val-metrics" class="metrics-grid"></div>
+                <h3 id="news-heading" class="sub-heading">News Sentiment Feed</h3>
+                <div tabindex="0" role="region" aria-labelledby="news-heading" class="table-wrapper">
+                  <table class="data-table news-table">
+                    <thead>
+                      <tr>
+                        <th>Headline</th>
+                        <th>Source</th>
+                        <th class="num">Polarity</th>
+                      </tr>
+                    </thead>
+                    <tbody id="news-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div role="tabpanel" aria-labelledby="tab-rag" hidden="until-found">
+              <div class="tab-panel-inner">
+                <p class="hint">Top MMR-retrieved passages used by the Fundamental Analyst:</p>
+                <ul id="rag-list" class="rag-citations"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>AlphaConsensus &mdash; Built by Nalin &middot; Multi-Agent Financial Research &amp; Semantic RAG</p>
+  </footer>
+</body>
+</html>
