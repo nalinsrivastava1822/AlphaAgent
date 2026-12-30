@@ -75,15 +75,32 @@ def _analyze_fundamental(
 
     score = _nonzero_score(0.55 * rag_signal + ratio_adj + 0.12)
     stance = _stance_from_score(score)
-    top_quote = (
-        (highlights["revenue_cues"] or highlights["profit_cues"] or [passages[0]["text"]])[0]
-        if passages
-        else "No research excerpts available."
+    def _is_clean_prose(text: str) -> bool:
+        num_tokens = re.findall(r"\d[\d,.]*", text)
+        alpha_words = re.findall(r"[A-Za-z]{3,}", text)
+        return len(alpha_words) >= 6 and len(num_tokens) <= 4
+
+    candidates = (
+        list(highlights["revenue_cues"])
+        + list(highlights["profit_cues"])
+        + [p["text"] for p in passages]
     )
-    opening = (
-        f"Fundamental review of {ticker} supports a {stance} stance (conviction {abs(score):.2f}). "
-        f"Retrieved filings highlight: \"{top_quote[:170]}{'...' if len(top_quote) > 170 else ''}\""
-    )
+    clean_quote = next((c.strip() for c in candidates if _is_clean_prose(c)), None)
+    if clean_quote:
+        opening = (
+            f"Fundamental review of {ticker} supports a {stance} stance (conviction {abs(score):.2f}). "
+            f"Retrieved filings highlight: \"{clean_quote[:170]}{'...' if len(clean_quote) > 170 else ''}\""
+        )
+    elif passages:
+        opening = (
+            f"Fundamental review of {ticker} supports a {stance} stance (conviction {abs(score):.2f}), "
+            f"grounded in {len(passages)} retrieved filing passages ({pos_hits} positive cues vs {neg_hits} risk cues)."
+        )
+    else:
+        opening = (
+            f"Fundamental review of {ticker} supports a {stance} stance (conviction {abs(score):.2f}). "
+            "No research excerpts available."
+        )
     return {
         "agent": "fundamental",
         "title": "Fundamental Analyst",
@@ -154,9 +171,10 @@ def _analyze_technical(ticker: str, technicals: dict[str, Any]) -> dict[str, Any
 
     score = _nonzero_score(ma_cross + price_vs_sma + sma_regime + macd_bias + rsi_bias)
     stance = _stance_from_score(score)
+    cur = "₹" if ticker.upper().endswith((".NS", ".BO")) else "$"
     opening = (
         f"Technical structure for {ticker} is {technicals['trend']} ({stance}, conviction {abs(score):.2f}): "
-        f"close ${close:.2f} vs SMA20 ${sma20:.2f}/SMA50 ${sma50:.2f}, "
+        f"close {cur}{close:.2f} vs SMA20 {cur}{sma20:.2f}/SMA50 {cur}{sma50:.2f}, "
         f"RSI(14) at {rsi14:.1f}, and MACD histogram {macd_hist:+.3f}."
     )
     return {

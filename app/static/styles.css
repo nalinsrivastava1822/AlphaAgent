@@ -367,9 +367,12 @@ progress.progress-ring.is-buy { --fill-color: var(--buy); }
 progress.progress-ring.is-sell { --fill-color: var(--sell); }
 
 progress.progress-ring::-webkit-progress-bar,
-progress.progress-ring::-webkit-progress-value,
-progress.progress-ring::-moz-progress-bar {
+progress.progress-ring::-webkit-progress-value {
   display: none;
+  background: none;
+}
+
+progress.progress-ring::-moz-progress-bar {
   background: none;
 }
 
