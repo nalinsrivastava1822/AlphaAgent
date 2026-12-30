@@ -4,6 +4,8 @@
   const analyzeForm = document.getElementById("analyze-form");
   const tickerInput = document.getElementById("ticker-input");
   const tickerList = document.getElementById("ticker-suggestions");
+  const deadbandInput = document.getElementById("deadband-input");
+  const deadbandValue = document.getElementById("deadband-value");
   const docSelect = document.getElementById("doc-select");
   const providerSelect = document.getElementById("provider-select");
   const liveToggle = document.getElementById("live-data-toggle");
@@ -26,18 +28,27 @@
   const resultRationale = document.getElementById("result-rationale");
   const metaSource = document.getElementById("meta-source");
   const metaMode = document.getElementById("meta-mode");
+  const metaRiskProfile = document.getElementById("meta-risk-profile");
+  const metaAgreement = document.getElementById("meta-agreement");
+  const metaRiskGate = document.getElementById("meta-risk-gate");
+  const metaAbstain = document.getElementById("meta-abstain");
   const metaDoc = document.getElementById("meta-doc");
   const exportMemoLink = document.getElementById("export-memo-link");
+  const warningsList = document.getElementById("warnings-list");
 
   const analystCardsEl = document.getElementById("analyst-cards");
   const moderatorSummaryEl = document.getElementById("moderator-summary");
+  const roundSummariesEl = document.getElementById("round-summaries");
   const convictionChartHost = document.getElementById("conviction-chart-host");
   const debateListEl = document.getElementById("debate-list");
   const techMetricsEl = document.getElementById("tech-metrics");
   const priceChartHost = document.getElementById("price-chart-host");
-  const valMetricsEl = document.getElementById("val-metrics");
+  const multiplesMetricsEl = document.getElementById("multiples-metrics");
+  const riskMetricsEl = document.getElementById("risk-metrics");
+  const pitNoteEl = document.getElementById("pit-note");
   const backtestMetricsEl = document.getElementById("backtest-metrics");
   const newsTbody = document.getElementById("news-tbody");
+  const ragEvalMetricsEl = document.getElementById("rag-eval-metrics");
   const highlightsListEl = document.getElementById("highlights-list");
   const ragListEl = document.getElementById("rag-list");
 
@@ -48,8 +59,35 @@
   const portfolioFeedback = document.getElementById("portfolio-feedback");
   const portfolioMetricsEl = document.getElementById("portfolio-metrics");
   const portfolioTbody = document.getElementById("portfolio-tbody");
+  const ablationNoteEl = document.getElementById("ablation-note");
+  const equityChartHost = document.getElementById("equity-chart-host");
+  const ablationTbody = document.getElementById("ablation-tbody");
+  const rollingSharpeHost = document.getElementById("rolling-sharpe-host");
+  const corrTable = document.getElementById("corr-table");
 
-  // Progress-ring attr() fallback for browsers without attr(value type(<number>))
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function curFor(ticker) {
+    return String(ticker || "").toUpperCase().endsWith(".NS") || String(ticker || "").toUpperCase().endsWith(".BO")
+      ? "₹"
+      : "$";
+  }
+
+  function selectedRiskProfile() {
+    const checked = document.querySelector('input[name="risk_profile"]:checked');
+    return checked ? checked.value : "risk_neutral";
+  }
+
+  function stanceClass(rec) {
+    if (rec === "BUY") return "is-buy";
+    if (rec === "SELL") return "is-sell";
+    return "is-hold";
+  }
+
+  deadbandInput.addEventListener("input", () => {
+    deadbandValue.textContent = Number(deadbandInput.value).toFixed(2);
+  });
+
   if (!CSS.supports("width: attr(value type(<number>))")) {
     const observer = new MutationObserver(() => {
       consensusRing.style.setProperty("--value", consensusRing.getAttribute("value") || "0");
@@ -57,7 +95,6 @@
     observer.observe(consensusRing, { attributes: true, attributeFilter: ["value"] });
   }
 
-  // Accessible validation after interaction
   const announcer = document.createElement("div");
   announcer.setAttribute("aria-live", "polite");
   announcer.className = "visually-hidden";
@@ -120,7 +157,6 @@
     true
   );
 
-  // Tabs (with focusgroup fallback and hidden="until-found" beforematch support)
   const tabs = [...document.querySelectorAll('.tablist [role="tab"]')];
   const panels = [...document.querySelectorAll('.tab-panels > [role="tabpanel"]')];
 
@@ -173,15 +209,21 @@
     return data;
   }
 
-  function renderPriceChart(ohlcv, tech) {
+  function svgEl(tag, attrs = {}, text = null) {
+    const el = document.createElementNS(SVG_NS, tag);
+    Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, String(v)));
+    if (text !== null) el.textContent = text;
+    return el;
+  }
+
+  function renderPriceChart(ohlcv, tech, ticker) {
     priceChartHost.replaceChildren();
     if (!ohlcv || ohlcv.length < 2) return;
+    const cur = curFor(ticker);
 
-    const svgNS = "http://www.w3.org/2000/svg";
-    const width = 640;
+    const width = 680;
     const height = 220;
-    const pad = 24;
-
+    const pad = 28;
     const closes = ohlcv.map((b) => b.close);
     const candidates = [...closes];
     if (typeof tech?.bb_upper === "number") candidates.push(tech.bb_upper);
@@ -193,22 +235,17 @@
     const xFor = (i) => pad + (i / (closes.length - 1)) * (width - pad * 2);
     const yFor = (p) => height - pad - ((p - minP) / span) * (height - pad * 2);
 
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", `Price chart from ${minP.toFixed(2)} to ${maxP.toFixed(2)}`);
+    const svg = svgEl("svg", {
+      viewBox: `0 0 ${width} ${height}`,
+      preserveAspectRatio: "xMidYMid meet",
+      role: "img",
+      "aria-label": `Price chart from ${cur}${minP.toFixed(2)} to ${cur}${maxP.toFixed(2)}`,
+    });
 
     const addRefLine = (val, stroke, dash) => {
       if (typeof val !== "number") return;
       const y = yFor(val).toFixed(1);
-      const l = document.createElementNS(svgNS, "line");
-      l.setAttribute("x1", String(pad));
-      l.setAttribute("x2", String(width - pad));
-      l.setAttribute("y1", y);
-      l.setAttribute("y2", y);
-      l.setAttribute("stroke", stroke);
-      if (dash) l.setAttribute("stroke-dasharray", dash);
-      svg.append(l);
+      svg.append(svgEl("line", { x1: pad, x2: width - pad, y1: y, y2: y, stroke, "stroke-dasharray": dash }));
     };
 
     addRefLine(tech?.bb_upper, "rgba(128,128,128,0.45)", "3 3");
@@ -218,29 +255,9 @@
     const pathD = closes
       .map((p, i) => `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(p).toFixed(1)}`)
       .join(" ");
-
-    const line = document.createElementNS(svgNS, "path");
-    line.setAttribute("d", pathD);
-    line.setAttribute("fill", "none");
-    line.setAttribute("stroke", "currentColor");
-    line.setAttribute("stroke-width", "2.2");
-    svg.append(line);
-
-    const labelMax = document.createElementNS(svgNS, "text");
-    labelMax.setAttribute("x", String(pad));
-    labelMax.setAttribute("y", "14");
-    labelMax.setAttribute("fill", "currentColor");
-    labelMax.setAttribute("font-size", "11");
-    labelMax.textContent = `High $${maxP.toFixed(2)}`;
-
-    const labelMin = document.createElementNS(svgNS, "text");
-    labelMin.setAttribute("x", String(pad));
-    labelMin.setAttribute("y", String(height - 6));
-    labelMin.setAttribute("fill", "currentColor");
-    labelMin.setAttribute("font-size", "11");
-    labelMin.textContent = `Low $${minP.toFixed(2)}`;
-
-    svg.append(labelMax, labelMin);
+    svg.append(svgEl("path", { d: pathD, fill: "none", stroke: "currentColor", "stroke-width": "2.2" }));
+    svg.append(svgEl("text", { x: pad, y: 15, fill: "currentColor", "font-size": 11 }, `High ${cur}${maxP.toFixed(2)}`));
+    svg.append(svgEl("text", { x: pad, y: height - 8, fill: "currentColor", "font-size": 11 }, `Low ${cur}${minP.toFixed(2)}`));
     priceChartHost.append(svg);
   }
 
@@ -248,59 +265,128 @@
     convictionChartHost.replaceChildren();
     if (!analysts || !analysts.length) return;
 
-    const svgNS = "http://www.w3.org/2000/svg";
-    const width = 640;
-    const height = 170;
-    const labelW = 140;
+    const width = 680;
+    const height = 186;
+    const labelW = 160;
     const barArea = 210;
     const centerX = labelW + barArea;
 
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", "Analyst conviction comparison chart");
-
-    const axis = document.createElementNS(svgNS, "line");
-    axis.setAttribute("x1", String(centerX));
-    axis.setAttribute("x2", String(centerX));
-    axis.setAttribute("y1", "10");
-    axis.setAttribute("y2", String(height - 10));
-    axis.setAttribute("stroke", "gray");
-    axis.setAttribute("stroke-dasharray", "3 3");
-    svg.append(axis);
-
-    analysts.forEach((a, idx) => {
-      const y = 20 + idx * 36;
-      const score = Number(a.post_debate_score || 0);
-      const barW = Math.max(4, Math.abs(score) * (barArea - 20));
-      const x = score >= 0 ? centerX : centerX - barW;
-
-      const label = document.createElementNS(svgNS, "text");
-      label.setAttribute("x", "8");
-      label.setAttribute("y", String(y + 15));
-      label.setAttribute("fill", "currentColor");
-      label.setAttribute("font-size", "12");
-      label.textContent = a.title;
-
-      const rect = document.createElementNS(svgNS, "rect");
-      rect.setAttribute("x", x.toFixed(1));
-      rect.setAttribute("y", String(y));
-      rect.setAttribute("width", barW.toFixed(1));
-      rect.setAttribute("height", "20");
-      rect.setAttribute("rx", "4");
-      rect.setAttribute("fill", score >= 0 ? "#16794c" : "#c92a2a");
-
-      const val = document.createElementNS(svgNS, "text");
-      val.setAttribute("x", score >= 0 ? (x + barW + 6).toFixed(1) : (x - 44).toFixed(1));
-      val.setAttribute("y", String(y + 15));
-      val.setAttribute("fill", "currentColor");
-      val.setAttribute("font-size", "11");
-      val.textContent = `${score >= 0 ? "+" : ""}${score.toFixed(2)}`;
-
-      svg.append(label, rect, val);
+    const svg = svgEl("svg", {
+      viewBox: `0 0 ${width} ${height}`,
+      preserveAspectRatio: "xMidYMid meet",
+      role: "img",
+      "aria-label": "Pre-debate vs post-debate conviction comparison chart",
     });
 
+    svg.append(svgEl("line", { x1: centerX, x2: centerX, y1: 12, y2: height - 16, stroke: "gray", "stroke-dasharray": "3 3" }));
+
+    analysts.forEach((a, idx) => {
+      const y = 20 + idx * 38;
+      const post = Number(a.post_debate_score || 0);
+      const pre = Number(a.pre_debate_score ?? post);
+      const barW = Math.max(4, Math.abs(post) * (barArea - 36));
+      const x = post >= 0 ? centerX : centerX - barW;
+
+      svg.append(svgEl("text", { x: 10, y: y + 15, fill: "currentColor", "font-size": 12 }, a.title));
+      svg.append(
+        svgEl("rect", {
+          x: x.toFixed(1),
+          y,
+          width: barW.toFixed(1),
+          height: 20,
+          rx: 4,
+          fill: post >= 0 ? "#16794c" : "#c92a2a",
+        })
+      );
+
+      // Pre-debate tick marker so conviction calibration shift is visible
+      const preX = centerX + pre * (barArea - 36);
+      svg.append(
+        svgEl("line", {
+          x1: preX.toFixed(1),
+          x2: preX.toFixed(1),
+          y1: y - 3,
+          y2: y + 23,
+          stroke: "currentColor",
+          "stroke-width": 2,
+          opacity: 0.7,
+        })
+      );
+
+      const textX = post >= 0 ? x + barW + 6 : x - 48;
+      svg.append(
+        svgEl("text", { x: textX.toFixed(1), y: y + 15, fill: "currentColor", "font-size": 11 }, `${post >= 0 ? "+" : ""}${post.toFixed(2)}`)
+      );
+    });
+
+    svg.append(svgEl("text", { x: centerX - 180, y: height - 3, fill: "gray", "font-size": 10 }, "-1.0 SELL"));
+    svg.append(svgEl("text", { x: centerX + 128, y: height - 3, fill: "gray", "font-size": 10 }, "+1.0 BUY"));
     convictionChartHost.append(svg);
+  }
+
+  function renderMultiLineChart(host, dates, seriesList, baselineVal = null, ariaLabel = "Line chart") {
+    host.replaceChildren();
+    const validVals = [];
+    seriesList.forEach((s) => s.values.forEach((v) => { if (typeof v === "number" && Number.isFinite(v)) validVals.push(v); }));
+    if (!validVals.length || dates.length < 2) {
+      const p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = "Not enough overlapping observations to plot.";
+      host.append(p);
+      return;
+    }
+    if (baselineVal !== null) validVals.push(baselineVal);
+    const minV = Math.min(...validVals);
+    const maxV = Math.max(...validVals);
+    const span = Math.max(0.01, maxV - minV);
+
+    const width = 680;
+    const height = 225;
+    const padL = 48;
+    const padR = 16;
+    const padT = 28;
+    const padB = 26;
+
+    const xFor = (i) => padL + (i / Math.max(1, dates.length - 1)) * (width - padL - padR);
+    const yFor = (v) => height - padB - ((v - minV) / span) * (height - padT - padB);
+
+    const svg = svgEl("svg", {
+      viewBox: `0 0 ${width} ${height}`,
+      preserveAspectRatio: "xMidYMid meet",
+      role: "img",
+      "aria-label": ariaLabel,
+    });
+
+    if (baselineVal !== null) {
+      const by = yFor(baselineVal).toFixed(1);
+      svg.append(svgEl("line", { x1: padL, x2: width - padR, y1: by, y2: by, stroke: "gray", "stroke-dasharray": "4 4", opacity: 0.6 }));
+    }
+
+    seriesList.forEach((s, idx) => {
+      let d = "";
+      let open = false;
+      s.values.forEach((v, i) => {
+        if (typeof v !== "number" || !Number.isFinite(v)) {
+          open = false;
+          return;
+        }
+        d += `${open ? "L" : "M"} ${xFor(i).toFixed(1)} ${yFor(v).toFixed(1)} `;
+        open = true;
+      });
+      if (d) {
+        svg.append(svgEl("path", { d: d.trim(), fill: "none", stroke: s.color, "stroke-width": s.width || 2.1 }));
+      }
+      // Compact legend row at top
+      const lx = padL + idx * 155;
+      svg.append(svgEl("line", { x1: lx, x2: lx + 14, y1: 12, y2: 12, stroke: s.color, "stroke-width": 2.5 }));
+      svg.append(svgEl("text", { x: lx + 18, y: 16, fill: "currentColor", "font-size": 10.5 }, s.label));
+    });
+
+    svg.append(svgEl("text", { x: 4, y: padT + 6, fill: "gray", "font-size": 10 }, maxV.toFixed(1)));
+    svg.append(svgEl("text", { x: 4, y: height - padB, fill: "gray", "font-size": 10 }, minV.toFixed(1)));
+    svg.append(svgEl("text", { x: padL, y: height - 6, fill: "gray", "font-size": 10 }, dates[0]));
+    svg.append(svgEl("text", { x: width - padR - 64, y: height - 6, fill: "gray", "font-size": 10 }, dates[dates.length - 1]));
+    host.append(svg);
   }
 
   function renderMetricBoxes(container, pairs) {
@@ -311,7 +397,7 @@
       const sp = document.createElement("span");
       sp.textContent = label;
       const st = document.createElement("strong");
-      st.textContent = val;
+      st.textContent = String(val);
       box.append(sp, st);
       container.append(box);
     });
@@ -319,29 +405,60 @@
 
   function renderAnalysis(data) {
     const c = data.consensus;
-    const isBuy = c.recommendation === "BUY";
+    const cur = curFor(data.ticker);
+    const sc = stanceClass(c.recommendation);
 
     consensusRing.setAttribute("value", String(c.conviction_pct));
     consensusRing.setAttribute("aria-valuetext", `${c.recommendation} ${c.conviction_pct}% conviction`);
     consensusRing.style.setProperty("--value", String(c.conviction_pct));
-    consensusRing.classList.toggle("is-buy", isBuy);
-    consensusRing.classList.toggle("is-sell", !isBuy);
+    consensusRing.classList.remove("is-buy", "is-sell", "is-hold");
+    consensusRing.classList.add(sc);
 
     ringRec.textContent = c.recommendation;
     ringPct.textContent = `${c.conviction_pct}%`;
 
     resultTicker.textContent = `${data.ticker} — ${c.recommendation}`;
     resultSignal.textContent = c.signal;
-    resultSignal.className = `signal-chip ${isBuy ? "is-buy" : "is-sell"}`;
+    resultSignal.className = `signal-chip ${sc}`;
     resultRationale.textContent = c.rationale;
 
     metaSource.textContent = `Data: ${data.data_source}`;
     metaMode.textContent = `Engine: ${data.engine_mode}`;
+    metaRiskProfile.textContent = `Profile: ${data.risk_profile_label || "Risk-Neutral"}`;
+    const agr = data.debate?.agreement_pct ?? c.agreement_pct ?? "—";
+    const sig = data.debate?.disagreement_std ?? c.disagreement_std;
+    metaAgreement.textContent = `Agreement: ${agr}%${typeof sig === "number" ? ` · σ ${sig.toFixed(2)}` : ""}`;
+
+    const ra = data.risk_assessment || {};
+    metaRiskGate.textContent = ra.risk_level ? `Risk: ${ra.risk_level} (cap ${ra.max_position_pct}%)` : "Risk Gate: —";
+    metaRiskGate.className = "pill " + (ra.risk_level === "HIGH" ? "pill-bad" : ra.risk_level === "ELEVATED" ? "pill-warn" : "");
+
+    if (c.abstain) {
+      metaAbstain.textContent = "Abstain / Low Conviction";
+      metaAbstain.hidden = false;
+    } else {
+      metaAbstain.hidden = true;
+    }
+
     metaDoc.textContent = `Doc: ${data.document_name || "Built-in Brief"}`;
     engineBadge.textContent = `${data.ticker} · ${c.recommendation}`;
     if (data.id) {
       exportMemoLink.href = `/api/history/${data.id}/export.md`;
       exportMemoLink.hidden = false;
+    }
+
+    // Warnings list
+    warningsList.replaceChildren();
+    const warns = data.warnings || [];
+    if (warns.length) {
+      warns.forEach((w) => {
+        const li = document.createElement("li");
+        li.textContent = w;
+        warningsList.append(li);
+      });
+      warningsList.hidden = false;
+    } else {
+      warningsList.hidden = true;
     }
 
     renderConvictionChart(data.analysts || []);
@@ -357,24 +474,47 @@
       const title = document.createElement("h3");
       title.textContent = a.title;
       const tag = document.createElement("span");
-      const bull = a.post_debate_score > 0;
-      tag.className = `stance-tag ${bull ? "is-buy" : "is-sell"}`;
+      tag.className = `stance-tag ${stanceClass(a.post_debate_stance)}`;
       tag.textContent = a.post_debate_stance;
       head.append(title, tag);
 
+      const pre = Number(a.pre_debate_score ?? a.score ?? 0);
+      const post = Number(a.post_debate_score ?? pre);
+      const delta = Number(a.conviction_delta ?? (post - pre));
       const score = document.createElement("p");
       score.className = "analyst-score";
-      score.textContent = `Post-debate: ${Number(a.post_debate_score).toFixed(4)} · Weight ${(a.weight * 100).toFixed(0)}%`;
+      score.textContent = `${pre >= 0 ? "+" : ""}${pre.toFixed(2)} → ${post >= 0 ? "+" : ""}${post.toFixed(2)} (Δ ${delta >= 0 ? "+" : ""}${delta.toFixed(2)}) · w=${(a.weight * 100).toFixed(0)}% · conf ${(a.confidence ?? 0.5).toFixed(2)}`;
 
       const summary = document.createElement("p");
       summary.textContent = a.opening_argument;
 
       card.append(head, score, summary);
+
+      if (a.staleness_warning) {
+        const sw = document.createElement("p");
+        sw.className = "analyst-note";
+        sw.textContent = a.staleness_warning;
+        card.append(sw);
+      }
+      if (a.invalidation_trigger) {
+        const inv = document.createElement("p");
+        inv.className = "analyst-note";
+        inv.textContent = `Invalidation: ${a.invalidation_trigger}`;
+        card.append(inv);
+      }
+
       analystCardsEl.append(card);
     });
 
     // Debate timeline
     moderatorSummaryEl.textContent = data.debate?.moderator_summary || "";
+    roundSummariesEl.replaceChildren();
+    (data.debate?.round_summaries || []).forEach((rs) => {
+      const li = document.createElement("li");
+      li.textContent = rs;
+      roundSummariesEl.append(li);
+    });
+
     debateListEl.replaceChildren();
     (data.debate?.turns || []).forEach((turn) => {
       const li = document.createElement("li");
@@ -388,50 +528,81 @@
       const speaker = document.createElement("strong");
       speaker.textContent = turn.speaker;
       const tag = document.createElement("span");
-      tag.className = `stance-tag ${turn.score > 0 ? "is-buy" : "is-sell"}`;
+      tag.className = `stance-tag ${stanceClass(turn.stance)}`;
       tag.textContent = `${turn.stance} (${Number(turn.score).toFixed(2)})`;
-      meta.append(roundBadge, speaker, tag);
+      const conf = document.createElement("span");
+      conf.className = "hint";
+      conf.textContent = `conf ${(turn.confidence ?? 0.5).toFixed(2)}`;
+      meta.append(roundBadge, speaker, tag, conf);
 
       const msg = document.createElement("p");
       msg.textContent = turn.message;
       li.append(meta, msg);
+
+      if (turn.evidence_ids && turn.evidence_ids.length) {
+        const ev = document.createElement("p");
+        ev.className = "debate-evidence";
+        ev.textContent = `evidence: ${turn.evidence_ids.slice(0, 4).join(", ")}`;
+        li.append(ev);
+      }
       debateListEl.append(li);
     });
 
-    // Technicals
+    // Technicals (fixed currency symbol)
     const tech = data.market_snapshot.technicals;
     renderMetricBoxes(techMetricsEl, [
-      ["Last Close", `$${tech.last_close.toFixed(2)}`],
+      ["Last Close", `${cur}${tech.last_close.toFixed(2)}`],
       ["Trend", tech.trend],
-      ["SMA 20", `$${tech.sma20.toFixed(2)}`],
-      ["SMA 50", `$${tech.sma50.toFixed(2)}`],
-      ["EMA 20", `$${tech.ema20.toFixed(2)}`],
-      ["BB Upper / Lower", `$${tech.bb_upper.toFixed(2)} / $${tech.bb_lower.toFixed(2)}`],
-      ["ATR (14)", `$${tech.atr14.toFixed(2)}`],
+      ["SMA 20", `${cur}${tech.sma20.toFixed(2)}`],
+      ["SMA 50", `${cur}${tech.sma50.toFixed(2)}`],
+      ["EMA 20", `${cur}${tech.ema20.toFixed(2)}`],
+      ["BB Upper / Lower", `${cur}${tech.bb_upper.toFixed(2)} / ${cur}${tech.bb_lower.toFixed(2)}`],
+      ["ATR (14)", `${cur}${tech.atr14.toFixed(2)}`],
       ["RSI (14)", `${tech.rsi14.toFixed(1)}`],
       ["MACD", `${tech.macd.toFixed(3)}`],
       ["MACD Hist", `${tech.macd_histogram.toFixed(3)}`],
     ]);
-    renderPriceChart(data.market_snapshot.ohlcv, tech);
+    renderPriceChart(data.market_snapshot.ohlcv, tech, data.ticker);
 
-    // Valuation & Backtest
-    const val = data.market_snapshot.valuation;
-    renderMetricBoxes(valMetricsEl, [
-      ["Annualized Return", `${(val.annualized_return * 100).toFixed(1)}%`],
-      ["Annualized Vol", `${(val.annualized_volatility * 100).toFixed(1)}%`],
-      ["Sharpe Ratio", `${val.sharpe_ratio.toFixed(2)}`],
-      ["Sortino Ratio", `${(val.sortino_ratio ?? 0).toFixed(2)}`],
-      ["95% Daily VaR", `${((val.var_95 ?? 0) * 100).toFixed(2)}%`],
-      ["Max Drawdown", `${(val.max_drawdown * 100).toFixed(1)}%`],
-      ["30D Return", `${(val.return_30d * 100).toFixed(1)}%`],
+    // Valuation Multiples
+    const valAgent = (data.analysts || []).find((a) => a.agent === "valuation");
+    const mult = valAgent?.metrics?.multiples || {};
+    const fmtX = (v) => (typeof v === "number" ? `${v.toFixed(1)}x` : "N/A");
+    renderMetricBoxes(multiplesMetricsEl, [
+      ["Valuation Mode", valAgent?.metrics?.valuation_mode || "price_risk_fallback"],
+      ["Trailing P/E", fmtX(mult.trailing_pe)],
+      ["Forward P/E", fmtX(mult.forward_pe)],
+      ["Price / Book", fmtX(mult.price_to_book)],
+      ["EV / EBITDA", fmtX(mult.ev_to_ebitda)],
+      ["FCF Yield", typeof mult.fcf_yield === "number" ? `${(mult.fcf_yield * 100).toFixed(2)}%` : "N/A"],
+      ["Sector", mult.sector || "—"],
     ]);
 
+    // Independent Risk Gate
+    const val = data.market_snapshot.valuation;
+    renderMetricBoxes(riskMetricsEl, [
+      ["Risk Level", ra.risk_level || "—"],
+      ["Risk Score", ra.risk_score_100 !== undefined ? `${ra.risk_score_100}/100` : "—"],
+      ["Max Position Cap", ra.max_position_pct !== undefined ? `${ra.max_position_pct}%` : "—"],
+      ["Annualized Return", `${(val.annualized_return * 100).toFixed(1)}%`],
+      ["Annualized Vol", `${(val.annualized_volatility * 100).toFixed(1)}%`],
+      ["Sharpe / Sortino", `${val.sharpe_ratio.toFixed(2)} / ${(val.sortino_ratio ?? 0).toFixed(2)}`],
+      ["95% Daily VaR", `${((val.var_95 ?? 0) * 100).toFixed(2)}%`],
+      ["Max Drawdown", `${(val.max_drawdown * 100).toFixed(1)}%`],
+    ]);
+
+    // Point-in-Time Backtest
     const bt = data.backtest || {};
+    pitNoteEl.textContent = `Strict PIT Mode: excludes ${(bt.excluded_lookahead_sources || ["static_rag_filings", "live_news_sentiment"]).join(", ")}. Costs: ${bt.cost_bps ?? 15} bps per turnover leg. Benchmark: ${bt.benchmark_symbol || "SPY"}.`;
     renderMetricBoxes(backtestMetricsEl, [
-      ["Directional Hit Rate", `${Number(bt.hit_rate_pct || 0).toFixed(1)}%`],
-      ["Strategy Return", `${Number(bt.strategy_return_pct || 0).toFixed(2)}%`],
-      ["Buy & Hold Return", `${Number(bt.buy_hold_return_pct || 0).toFixed(2)}%`],
-      ["Walk-Forward Windows", `${bt.observations || 0}`],
+      ["Net Hit Rate", `${Number(bt.hit_rate_pct || 0).toFixed(1)}%`],
+      ["Net Strategy Ret", `${Number(bt.strategy_return_pct || 0).toFixed(2)}%`],
+      ["Gross Strategy Ret", `${Number(bt.gross_strategy_return_pct || 0).toFixed(2)}%`],
+      ["Buy & Hold Ret", `${Number(bt.buy_hold_return_pct || 0).toFixed(2)}%`],
+      [`${bt.benchmark_symbol || "SPY"} Ret`, `${Number(bt.benchmark_return_pct || 0).toFixed(2)}%`],
+      ["Turnover / Net Sharpe", `${Number(bt.turnover_pct || 0).toFixed(1)}% / ${Number(bt.net_sharpe || 0).toFixed(2)}`],
+      ["Bootstrap p-value", `${Number(bt.bootstrap_p_value ?? 1).toFixed(3)}`],
+      ["Active / Total Win.", `${bt.active_trades ?? 0} / ${bt.observations ?? 0}`],
     ]);
 
     newsTbody.replaceChildren();
@@ -448,7 +619,20 @@
       newsTbody.append(tr);
     });
 
-    // RAG citations & extracted highlights
+    // RAG Eval & Citations
+    const reval = data.rag_eval || {};
+    const fm = reval.filing_metadata || {};
+    renderMetricBoxes(ragEvalMetricsEl, [
+      ["Retrieval Method", reval.retrieval_method || "bm25_tfidf_rrf_mmr"],
+      ["Relevance", Number(reval.relevance_score || 0).toFixed(3)],
+      ["Diversity", Number(reval.diversity_score || 0).toFixed(3)],
+      ["Faithfulness", Number(reval.faithfulness_score || 0).toFixed(3)],
+      ["Verified UIDs", `${reval.citation_uids_verified ?? 0}/${reval.citation_uids_total ?? 0}`],
+      ["Table Chunks", `${fm.table_chunks_count ?? 0}`],
+      ["Filing Date", fm.filing_date || "Unknown"],
+      ["Stale (>120d)", fm.is_stale ? `YES (${fm.age_days}d)` : "NO"],
+    ]);
+
     highlightsListEl.replaceChildren();
     ragListEl.replaceChildren();
     const fundamental = (data.analysts || []).find((a) => a.agent === "fundamental");
@@ -459,7 +643,7 @@
         li.className = "rag-item";
         const tag = document.createElement("strong");
         tag.textContent = category.replaceAll("_", " ").toUpperCase();
-        const txt = document.createElement("p");
+        const txt = document.createElement("pre");
         txt.textContent = line;
         li.append(tag, txt);
         highlightsListEl.append(li);
@@ -469,13 +653,60 @@
     (fundamental?.citations || []).forEach((cit) => {
       const li = document.createElement("li");
       li.className = "rag-item";
-      const header = document.createElement("strong");
-      header.textContent = `${cit.doc_id} · Page ${cit.page} (MMR relevance ${cit.score})`;
-      const txt = document.createElement("p");
+      const header = document.createElement("div");
+      header.className = "rag-item-head";
+      const title = document.createElement("strong");
+      title.textContent = `${cit.chunk_uid || `${cit.doc_id} · p${cit.page}`}`;
+      const scorePill = document.createElement("span");
+      scorePill.className = "pill";
+      scorePill.textContent = `RRF ${cit.rrf_score ?? cit.score} · BM25 ${cit.bm25_score ?? "—"} · TF-IDF ${cit.tfidf_score ?? "—"}`;
+      header.append(title, scorePill);
+      if (cit.table_damped) {
+        const damped = document.createElement("span");
+        damped.className = "pill pill-warn";
+        damped.textContent = "Numeric Table Damped";
+        header.append(damped);
+      }
+      const txt = document.createElement("pre");
       txt.textContent = cit.text;
       li.append(header, txt);
       ragListEl.append(li);
     });
+  }
+
+  function renderCorrelationMatrix(tickers, matrix) {
+    corrTable.replaceChildren();
+    if (!tickers.length || !matrix.length) return;
+
+    const thead = document.createElement("thead");
+    const htr = document.createElement("tr");
+    htr.append(document.createElement("th"));
+    tickers.forEach((sym) => {
+      const th = document.createElement("th");
+      th.textContent = sym;
+      htr.append(th);
+    });
+    thead.append(htr);
+
+    const tbody = document.createElement("tbody");
+    matrix.forEach((row, i) => {
+      const tr = document.createElement("tr");
+      const rth = document.createElement("th");
+      rth.textContent = tickers[i];
+      tr.append(rth);
+      row.forEach((val) => {
+        const td = document.createElement("td");
+        td.className = "num";
+        td.textContent = Number(val).toFixed(2);
+        const alpha = Math.min(0.45, Math.abs(Number(val)) * 0.42);
+        td.style.background = Number(val) >= 0
+          ? `rgba(22, 121, 76, ${alpha.toFixed(2)})`
+          : `rgba(201, 42, 42, ${alpha.toFixed(2)})`;
+        tr.append(td);
+      });
+      tbody.append(tr);
+    });
+    corrTable.append(thead, tbody);
   }
 
   async function loadInitialMetadata() {
@@ -501,7 +732,7 @@
       docSelect.replaceChildren();
       const defOpt = document.createElement("option");
       defOpt.value = "";
-      defOpt.textContent = "Auto-match Official Company Filing (or Brief)";
+      defOpt.textContent = "Auto-match Official Filing (or Brief)";
       docSelect.append(defOpt);
       (data.documents || []).forEach((d) => {
         const opt = document.createElement("option");
@@ -594,6 +825,8 @@
       ticker: tickerInput.value.trim().toUpperCase(),
       document_id: docSelect.value || "",
       llm_provider: providerSelect.value,
+      risk_profile: selectedRiskProfile(),
+      hold_deadband: String(deadbandInput.value),
       allow_live_data: String(liveToggle.checked),
     };
     try {
@@ -608,6 +841,8 @@
             ticker: reqObj.ticker,
             document_id: reqObj.document_id || null,
             llm_provider: reqObj.llm_provider,
+            risk_profile: reqObj.risk_profile,
+            hold_deadband: Number(reqObj.hold_deadband),
             allow_live_data: liveToggle.checked,
           }),
         });
@@ -643,16 +878,21 @@
         body: JSON.stringify({
           tickers: rawTickers,
           strategy: portfolioStrategySelect.value,
+          risk_profile: selectedRiskProfile(),
           llm_provider: providerSelect.value,
           allow_live_data: liveToggle.checked,
         }),
       });
       const pm = data.portfolio_metrics;
+      const lw = data.covariance_shrinkage || {};
+      const fx = data.fx_normalization || {};
       renderMetricBoxes(portfolioMetricsEl, [
-        ["Expected Ann. Return", `${pm.expected_annual_return_pct.toFixed(2)}%`],
-        ["Portfolio Volatility", `${pm.annualized_volatility_pct.toFixed(2)}%`],
+        ["Expected Return", `${pm.expected_annual_return_pct.toFixed(2)}%`],
+        ["Volatility (LW)", `${pm.annualized_volatility_pct.toFixed(2)}%`],
         ["Portfolio Sharpe", `${pm.sharpe_ratio.toFixed(3)}`],
-        ["Gross / Net Exposure", `${pm.gross_exposure_pct}% / ${pm.net_exposure_pct}%`],
+        ["Gross / Net Exp.", `${pm.gross_exposure_pct}% / ${pm.net_exposure_pct}%`],
+        ["Ledoit-Wolf δ", `${Number(lw.shrinkage_intensity || 0).toFixed(3)}`],
+        ["FX Base", fx.applied ? `${data.base_currency} (${fx.source})` : data.base_currency],
       ]);
 
       portfolioTbody.replaceChildren();
@@ -666,16 +906,59 @@
           Number(row.consensus_score).toFixed(4),
           `${row.annualized_return_pct.toFixed(2)}%`,
           `${row.annualized_volatility_pct.toFixed(2)}%`,
+          row.bl_posterior_return_pct !== null && row.bl_posterior_return_pct !== undefined
+            ? `${row.bl_posterior_return_pct.toFixed(2)}%`
+            : "—",
         ];
         cells.forEach((txt, idx) => {
           const td = document.createElement("td");
-          if ([2, 4, 5, 6].includes(idx)) td.className = "num";
+          if ([2, 4, 5, 6, 7].includes(idx)) td.className = "num";
           td.textContent = String(txt);
           tr.append(td);
         });
         portfolioTbody.append(tr);
       });
-      setFeedback(portfolioFeedback, `Constructed ${data.strategy} portfolio across ${data.tickers.length} tickers.`, "success");
+
+      const ab = data.ablation_backtest || {};
+      ablationNoteEl.textContent = `${ab.note || ""} (${ab.dates?.length || 0} aligned days · ${ab.alignment_mode || ""})`;
+      renderMultiLineChart(
+        equityChartHost,
+        ab.dates || [],
+        [
+          { label: "Multi-Agent", color: "#0d5bd9", width: 2.6, values: ab.equity_curves?.multi_agent || [] },
+          { label: "Equal-Weight", color: "#6c757d", width: 2.0, values: ab.equity_curves?.equal_weight || [] },
+          { label: "Fundamental-Only", color: "#16794c", width: 1.7, values: ab.equity_curves?.fundamental_only || [] },
+          { label: "Valuation-Only", color: "#c92a2a", width: 1.7, values: ab.equity_curves?.valuation_only || [] },
+        ],
+        100.0,
+        "Ablation equity curves indexed to 100"
+      );
+
+      ablationTbody.replaceChildren();
+      (ab.summary || []).forEach((s) => {
+        const tr = document.createElement("tr");
+        [s.label, `${s.total_return_pct.toFixed(2)}%`, `${s.annualized_vol_pct.toFixed(2)}%`, s.sharpe_ratio.toFixed(3), `${s.max_drawdown_pct.toFixed(2)}%`].forEach((val, idx) => {
+          const td = document.createElement("td");
+          if (idx > 0) td.className = "num";
+          td.textContent = val;
+          tr.append(td);
+        });
+        ablationTbody.append(tr);
+      });
+
+      renderMultiLineChart(
+        rollingSharpeHost,
+        ab.dates || [],
+        [
+          { label: "Multi-Agent", color: "#0d5bd9", width: 2.3, values: ab.rolling_sharpe?.multi_agent || [] },
+          { label: "Equal-Weight", color: "#6c757d", width: 1.8, values: ab.rolling_sharpe?.equal_weight || [] },
+        ],
+        0.0,
+        `Rolling ${ab.rolling_window_days || 30}-day Sharpe ratio`
+      );
+
+      renderCorrelationMatrix(data.tickers || [], data.correlation_matrix || []);
+      setFeedback(portfolioFeedback, `Constructed ${data.strategy} portfolio (${data.risk_profile_label}).`, "success");
     } catch (err) {
       setFeedback(portfolioFeedback, err.message, "error");
     } finally {

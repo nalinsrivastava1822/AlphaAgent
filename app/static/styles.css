@@ -31,6 +31,10 @@
   --sell-dark: #ff6b6b;
   --sell-bg-light: rgba(201, 42, 42, 0.12);
   --sell-bg-dark: rgba(255, 107, 107, 0.16);
+  --hold-light: #9a6700;
+  --hold-dark: #f2b949;
+  --hold-bg-light: rgba(154, 103, 0, 0.13);
+  --hold-bg-dark: rgba(242, 185, 73, 0.18);
 
   --bg: var(--bg-light);
   --surface: var(--surface-light);
@@ -44,6 +48,8 @@
   --buy-bg: var(--buy-bg-light);
   --sell: var(--sell-light);
   --sell-bg: var(--sell-bg-light);
+  --hold: var(--hold-light);
+  --hold-bg: var(--hold-bg-light);
 
   @media (prefers-color-scheme: dark) {
     --bg: var(--bg-dark);
@@ -58,6 +64,8 @@
     --buy-bg: var(--buy-bg-dark);
     --sell: var(--sell-dark);
     --sell-bg: var(--sell-bg-dark);
+    --hold: var(--hold-dark);
+    --hold-bg: var(--hold-bg-dark);
   }
 
   @supports (color: light-dark(white, black)) {
@@ -73,6 +81,8 @@
     --buy-bg: light-dark(var(--buy-bg-light), var(--buy-bg-dark));
     --sell: light-dark(var(--sell-light), var(--sell-dark));
     --sell-bg: light-dark(var(--sell-bg-light), var(--sell-bg-dark));
+    --hold: light-dark(var(--hold-light), var(--hold-dark));
+    --hold-bg: light-dark(var(--hold-bg-light), var(--hold-bg-dark));
   }
 
   accent-color: var(--accent);
@@ -154,12 +164,30 @@ h1, h2, h3, p {
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: 0.25rem 0.65rem;
+  padding: 0.22rem 0.6rem;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 600;
   background: var(--surface-alt);
   border: 1px solid var(--border);
+}
+
+.pill-warn {
+  color: var(--hold);
+  background: var(--hold-bg);
+  border-color: var(--hold);
+}
+
+.pill-bad {
+  color: var(--sell);
+  background: var(--sell-bg);
+  border-color: var(--sell);
+}
+
+.pill-good {
+  color: var(--buy);
+  background: var(--buy-bg);
+  border-color: var(--buy);
 }
 
 .layout-grid {
@@ -212,17 +240,59 @@ h1, h2, h3, p {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  margin-block-end: 0.9rem;
+  margin-block-end: 0.85rem;
 }
 
-.field label {
-  font-size: 0.9rem;
+.field label,
+.radio-fieldset legend {
+  font-size: 0.88rem;
   font-weight: 600;
 }
 
+.radio-fieldset {
+  border: 0;
+  padding: 0;
+  margin-inline: 0;
+}
+
+.radio-fieldset legend {
+  margin-block-end: 0.35rem;
+}
+
+.radio-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.35rem;
+}
+
+.radio-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-block-size: 40px;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.radio-pill:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--surface-alt);
+  color: var(--accent);
+}
+
 .hint {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--muted);
+}
+
+.pit-note {
+  margin-block-end: 0.6rem;
 }
 
 input[type="text"],
@@ -236,15 +306,20 @@ select {
   background: var(--bg);
   color: var(--text);
   font: inherit;
-  font-size: max(1rem, 1em);
+  font-size: max(1rem, 0.94em);
+}
+
+input[type="range"] {
+  inline-size: 100%;
+  cursor: pointer;
 }
 
 .checkbox-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  margin-block-end: 0.9rem;
-  font-size: 0.875rem;
+  margin-block-end: 0.85rem;
+  font-size: 0.85rem;
 }
 
 .checkbox-row input[type="checkbox"] {
@@ -255,7 +330,7 @@ select {
 .error-msg {
   display: none;
   color: var(--sell);
-  font-size: 0.85rem;
+  font-size: 0.84rem;
 }
 
 :is(input:user-invalid, input.user-invalid-fallback) {
@@ -272,8 +347,8 @@ select {
 
 .form-feedback {
   min-block-size: 1.2rem;
-  margin-block-end: 0.65rem;
-  font-size: 0.85rem;
+  margin-block-end: 0.6rem;
+  font-size: 0.84rem;
   font-weight: 600;
 }
 
@@ -295,9 +370,9 @@ select {
 }
 
 .btn-sm {
-  min-block-size: 34px;
-  padding: 0.25rem 0.6rem;
-  font-size: 0.82rem;
+  min-block-size: 32px;
+  padding: 0.22rem 0.6rem;
+  font-size: 0.8rem;
 }
 
 .btn-block { inline-size: 100%; }
@@ -365,6 +440,7 @@ progress.progress-ring {
 
 progress.progress-ring.is-buy { --fill-color: var(--buy); }
 progress.progress-ring.is-sell { --fill-color: var(--sell); }
+progress.progress-ring.is-hold { --fill-color: var(--hold); }
 
 progress.progress-ring::-webkit-progress-bar,
 progress.progress-ring::-webkit-progress-value {
@@ -395,11 +471,11 @@ progress.progress-ring::-moz-progress-bar {
 }
 
 .progress-ring-content strong {
-  font-size: 1.25rem;
+  font-size: 1.2rem;
 }
 
 .progress-ring-content span {
-  font-size: 0.85rem;
+  font-size: 0.84rem;
   color: var(--muted);
 }
 
@@ -433,15 +509,28 @@ progress.progress-ring::-moz-progress-bar {
 
 .signal-chip.is-buy { color: var(--buy); background: var(--buy-bg); }
 .signal-chip.is-sell { color: var(--sell); background: var(--sell-bg); }
+.signal-chip.is-hold { color: var(--hold); background: var(--hold-bg); }
 
 .rationale-text {
-  margin-block-end: 0.75rem;
+  margin-block-end: 0.7rem;
 }
 
 .meta-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.45rem;
+  gap: 0.42rem;
+  align-items: center;
+}
+
+.warnings-list {
+  margin: 0.65rem 0 0;
+  padding: 0.5rem 0.75rem 0.5rem 1.4rem;
+  border-radius: 0.5rem;
+  background: var(--hold-bg);
+  border: 1px solid var(--hold);
+  color: var(--hold);
+  font-size: 0.82rem;
+  font-weight: 600;
 }
 
 .analyst-grid {
@@ -455,6 +544,9 @@ progress.progress-ring::-moz-progress-bar {
   border: 1px solid var(--border);
   border-radius: 0.75rem;
   padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
 }
 
 .analyst-head {
@@ -462,7 +554,6 @@ progress.progress-ring::-moz-progress-bar {
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
-  margin-block-end: 0.45rem;
 }
 
 .analyst-head h3 {
@@ -470,20 +561,27 @@ progress.progress-ring::-moz-progress-bar {
 }
 
 .stance-tag {
-  padding: 0.15rem 0.5rem;
+  padding: 0.15rem 0.48rem;
   border-radius: 0.35rem;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 700;
 }
 
 .stance-tag.is-buy { color: var(--buy); background: var(--buy-bg); }
 .stance-tag.is-sell { color: var(--sell); background: var(--sell-bg); }
+.stance-tag.is-hold { color: var(--hold); background: var(--hold-bg); }
 
 .analyst-score {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: var(--muted);
-  margin-block-end: 0.5rem;
   font-variant-numeric: tabular-nums;
+}
+
+.analyst-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+  border-block-start: 1px dashed var(--border);
+  padding-block-start: 0.35rem;
 }
 
 /* Tabs */
@@ -495,18 +593,19 @@ progress.progress-ring::-moz-progress-bar {
   display: flex;
   overflow-x: auto;
   border-block-end: 1px solid var(--border);
-  gap: 0.25rem;
+  gap: 0.2rem;
 }
 
 .tablist [role="tab"] {
   position: relative;
   flex: none;
   min-block-size: 44px;
-  padding: 0.5rem 0.9rem;
+  padding: 0.5rem 0.85rem;
   border: 0;
   background: transparent;
   color: var(--muted);
   font: inherit;
+  font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -539,16 +638,34 @@ progress.progress-ring::-moz-progress-bar {
   border-radius: 0.5rem;
   background: var(--surface-alt);
   border: 1px solid var(--border);
-  margin-block-end: 1rem;
+  margin-block-end: 0.75rem;
   font-weight: 500;
 }
 
+.round-summary-strip {
+  list-style: none;
+  margin: 0 0 0.85rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.5rem;
+}
+
+.round-summary-strip li {
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.45rem;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
 .debate-timeline {
-  margin: 0;
+  margin: 1rem 0 0;
   padding-inline-start: 1.25rem;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.7rem;
 }
 
 .debate-item {
@@ -562,20 +679,27 @@ progress.progress-ring::-moz-progress-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
   margin-block-end: 0.35rem;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+}
+
+.debate-evidence {
+  margin-block-start: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
 .metrics-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 0.65rem;
-  margin-block-end: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 0.6rem;
+  margin-block-end: 0.9rem;
 }
 
 .metric-box {
-  padding: 0.65rem;
+  padding: 0.6rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;
   background: var(--bg);
@@ -583,13 +707,13 @@ progress.progress-ring::-moz-progress-bar {
 
 .metric-box span {
   display: block;
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--muted);
   text-transform: uppercase;
 }
 
 .metric-box strong {
-  font-size: 1.05rem;
+  font-size: 0.98rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -598,17 +722,18 @@ progress.progress-ring::-moz-progress-bar {
 }
 
 .chart-host {
-  margin-block-start: 0.5rem;
+  margin-block-start: 0.45rem;
   border: 1px solid var(--border);
   border-radius: 0.5rem;
-  padding: 0.5rem;
+  padding: 0.55rem;
   background: var(--bg);
 }
 
 .chart-host svg {
   display: block;
   inline-size: 100%;
-  block-size: 220px;
+  block-size: auto;
+  max-block-size: 260px;
 }
 
 .portfolio-controls {
@@ -623,13 +748,13 @@ progress.progress-ring::-moz-progress-bar {
   min-inline-size: 210px;
 }
 
-.debate-timeline {
-  margin-block-start: 1rem;
+.sub-heading {
+  font-size: 0.92rem;
+  margin-block: 0.85rem 0.45rem;
 }
 
-.sub-heading {
-  font-size: 0.95rem;
-  margin-block: 0.75rem 0.5rem;
+.table-spacer {
+  margin-block-start: 0.65rem;
 }
 
 /* Responsive Tables */
@@ -646,7 +771,7 @@ progress.progress-ring::-moz-progress-bar {
   inline-size: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 0.85rem;
+  font-size: 0.83rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -659,9 +784,22 @@ progress.progress-ring::-moz-progress-bar {
 
 .data-table th,
 .data-table td {
-  padding: 0.45rem 0.6rem;
+  padding: 0.45rem 0.58rem;
   text-align: start;
   border-block-end: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.news-table td:first-child {
+  white-space: normal;
+  min-inline-size: 220px;
+}
+
+.data-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--surface);
 }
 
 .data-table th.num,
@@ -669,12 +807,17 @@ progress.progress-ring::-moz-progress-bar {
   text-align: end;
 }
 
+.corr-table td.num {
+  text-align: center;
+  font-weight: 600;
+}
+
 .rag-citations {
-  margin: 0.75rem 0 0;
-  padding-inline-start: 1.25rem;
+  margin: 0.5rem 0 0;
+  padding-inline-start: 1.2rem;
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.6rem;
 }
 
 .rag-item {
@@ -684,9 +827,25 @@ progress.progress-ring::-moz-progress-bar {
   background: var(--bg);
 }
 
+.rag-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-block-end: 0.35rem;
+}
+
+.rag-item pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+  font-size: 0.84rem;
+}
+
 .footer {
   text-align: center;
   padding: 1rem;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.84rem;
 }

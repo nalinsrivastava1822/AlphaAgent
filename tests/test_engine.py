@@ -66,4 +66,4 @@ def test_multi_agent_debate_and_nonzero_consensus(tmp_path: Path) -> None:
     score = result["consensus"]["score"]
     assert -1.0 < score < 1.0
     assert score != 0.0
-    assert result["consensus"]["recommendation"] in ("BUY", "SELL")
+    assert result["consensus"]["recommendation"] in ("BUY", "HOLD", "SELL")

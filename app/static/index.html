@@ -14,7 +14,7 @@
       <span class="brand-mark" aria-hidden="true">AC</span>
       <div>
         <h1>AlphaConsensus</h1>
-        <p class="subtitle">Multi-Agent Financial Research, BM25 RAG &amp; Structured Debate</p>
+        <p class="subtitle">Multi-Agent Financial Research, Hybrid RRF RAG &amp; Structured Debate</p>
       </div>
     </div>
     <div class="header-meta">
@@ -54,20 +54,44 @@
             </div>
           </div>
 
+          <fieldset class="field radio-fieldset">
+            <legend>Risk Profile (arXiv:2508.11152 §2.3)</legend>
+            <div class="radio-group">
+              <label class="radio-pill">
+                <input type="radio" name="risk_profile" value="risk_averse">
+                <span>Averse</span>
+              </label>
+              <label class="radio-pill">
+                <input type="radio" name="risk_profile" value="risk_neutral" checked>
+                <span>Neutral</span>
+              </label>
+              <label class="radio-pill">
+                <input type="radio" name="risk_profile" value="risk_seeking">
+                <span>Seeking</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="deadband-input">HOLD Deadband (<span id="deadband-value">0.15</span>)</label>
+            <span class="hint">Signals with |score| below deadband emit HOLD / abstain.</span>
+            <input type="range" id="deadband-input" name="hold_deadband" min="0" max="0.35" step="0.01" value="0.15">
+          </div>
+
           <div class="field">
             <label for="doc-select">Research Document (RAG Context)</label>
             <select id="doc-select" name="document_id">
-              <option value="">Auto-match Official Company Filing (or Brief)</option>
+              <option value="">Auto-match Official Filing (or Brief)</option>
             </select>
           </div>
 
           <div class="field">
             <label for="provider-select">Reasoning Engine</label>
             <select id="provider-select" name="llm_provider">
-              <option value="auto">Auto (Gemini/OpenAI if key set, else Local)</option>
-              <option value="local">Local Deterministic + BM25/MMR RAG</option>
-              <option value="gemini">Google Gemini (gemini-3.8-flash)</option>
-              <option value="openai">OpenAI (gpt-4o-mini)</option>
+              <option value="auto">Auto (LLM if key set, else Local)</option>
+              <option value="local">Local Deterministic + Hybrid RRF</option>
+              <option value="gemini">Google Gemini (GEMINI_MODEL)</option>
+              <option value="openai">OpenAI (OPENAI_MODEL)</option>
             </select>
           </div>
 
@@ -149,14 +173,19 @@
               <span id="result-signal" class="signal-chip">ALPHA —</span>
             </div>
             <p id="result-rationale" class="rationale-text">
-              Select a ticker and optionally attach a financial PDF report. Four specialist agents (Fundamental, Valuation, Technical, and Sentiment) will analyze the data, debate across two rounds, and compute a weighted BUY/SELL score.
+              Select a ticker, risk profile, and optional financial PDF report. Four specialist agents (Fundamental, Valuation, Technical, and Sentiment) plus an independent Risk Gate debate across three rounds to compute a risk-weighted BUY / HOLD / SELL signal.
             </p>
             <div class="meta-row">
               <span id="meta-source" class="pill">Data: —</span>
               <span id="meta-mode" class="pill">Engine: —</span>
+              <span id="meta-risk-profile" class="pill">Profile: Neutral</span>
+              <span id="meta-agreement" class="pill">Agreement: —</span>
+              <span id="meta-risk-gate" class="pill">Risk Gate: —</span>
+              <span id="meta-abstain" class="pill pill-warn" hidden>Abstain</span>
               <span id="meta-doc" class="pill">Doc: Default Brief</span>
               <a id="export-memo-link" class="btn btn-secondary btn-sm" href="#" hidden>Export Memo (.md)</a>
             </div>
+            <ul id="warnings-list" class="warnings-list" hidden></ul>
           </div>
         </div>
       </article>
@@ -168,7 +197,7 @@
           <div class="tablist" focusgroup="tablist nomemory" aria-label="Analysis views">
             <button type="button" id="tab-debate" role="tab" aria-selected="true" focusgroupstart>Structured Debate</button>
             <button type="button" id="tab-technicals" role="tab" aria-selected="false">Price &amp; Technicals</button>
-            <button type="button" id="tab-valuation" role="tab" aria-selected="false">Valuation &amp; News</button>
+            <button type="button" id="tab-valuation" role="tab" aria-selected="false">Valuation, Risk &amp; PIT Backtest</button>
             <button type="button" id="tab-rag" role="tab" aria-selected="false">RAG Evidence</button>
             <button type="button" id="tab-portfolio" role="tab" aria-selected="false">Portfolio Builder</button>
           </div>
@@ -177,8 +206,9 @@
             <div role="tabpanel" aria-labelledby="tab-debate" tabindex="0">
               <div class="tab-panel-inner">
                 <p id="moderator-summary" class="moderator-box">Run an analysis to view the 3-round structured debate.</p>
+                <ul id="round-summaries" class="round-summary-strip"></ul>
                 <figure class="chart-figure">
-                  <figcaption class="hint">Post-Debate Agent Conviction Scores (-1 SELL to +1 BUY)</figcaption>
+                  <figcaption class="hint">Pre-Debate Tick vs Post-Debate Conviction Bar (-1 SELL to +1 BUY)</figcaption>
                   <div id="conviction-chart-host" class="chart-host"></div>
                 </figure>
                 <ol id="debate-list" class="debate-timeline"></ol>
@@ -189,7 +219,7 @@
               <div class="tab-panel-inner">
                 <div id="tech-metrics" class="metrics-grid"></div>
                 <figure class="chart-figure">
-                  <figcaption class="hint">60-Day Close Price &amp; SMA(20) Trajectory</figcaption>
+                  <figcaption class="hint">60-Day Close Price, SMA(20) &amp; Bollinger Bands</figcaption>
                   <div id="price-chart-host" class="chart-host"></div>
                 </figure>
               </div>
@@ -197,8 +227,12 @@
 
             <div role="tabpanel" aria-labelledby="tab-valuation" hidden="until-found">
               <div class="tab-panel-inner">
-                <div id="val-metrics" class="metrics-grid"></div>
-                <h3 class="sub-heading">Walk-Forward Signal Backtest (5-Day Horizon)</h3>
+                <h3 class="sub-heading">Fundamental Valuation Multiples</h3>
+                <div id="multiples-metrics" class="metrics-grid"></div>
+                <h3 class="sub-heading">Independent Risk Gate</h3>
+                <div id="risk-metrics" class="metrics-grid"></div>
+                <h3 class="sub-heading">Point-in-Time Signal Backtest (5-Day Horizon, Net of 15 bps Costs)</h3>
+                <p id="pit-note" class="hint pit-note">Excludes static RAG filings, live news, and current multiples during historical replay to prevent look-ahead bias.</p>
                 <div id="backtest-metrics" class="metrics-grid"></div>
                 <h3 id="news-heading" class="sub-heading">News Sentiment Feed</h3>
                 <div tabindex="0" role="region" aria-labelledby="news-heading" class="table-wrapper">
@@ -218,9 +252,11 @@
 
             <div role="tabpanel" aria-labelledby="tab-rag" hidden="until-found">
               <div class="tab-panel-inner">
+                <h3 class="sub-heading">Hybrid RAG Evaluation &amp; Filing Metadata</h3>
+                <div id="rag-eval-metrics" class="metrics-grid"></div>
                 <h3 class="sub-heading">Extracted Financial Highlights</h3>
                 <ul id="highlights-list" class="rag-citations"></ul>
-                <h3 class="sub-heading">Top MMR-Retrieved Filing Passages</h3>
+                <h3 class="sub-heading">Top RRF + MMR Filing Passages</h3>
                 <ul id="rag-list" class="rag-citations"></ul>
               </div>
             </div>
@@ -229,7 +265,7 @@
               <div class="tab-panel-inner">
                 <form id="portfolio-form" action="/api/portfolio" method="POST" class="portfolio-form" novalidate>
                   <div class="field">
-                    <label for="portfolio-tickers">Basket Tickers (comma-separated, 2–12 tickers)</label>
+                    <label for="portfolio-tickers">Basket Tickers (comma-separated, 2–12 tickers; US + NSE auto FX-normalized)</label>
                     <input
                       type="text"
                       id="portfolio-tickers"
@@ -242,6 +278,7 @@
                     <select id="portfolio-strategy" name="strategy" aria-label="Portfolio strategy">
                       <option value="long_only">Long-Only Conviction Risk Parity</option>
                       <option value="long_short">Long / Short Alpha Tilt</option>
+                      <option value="black_litterman">Black-Litterman (Consensus Views)</option>
                     </select>
                     <button id="portfolio-submit" type="submit" class="btn btn-primary">Construct Portfolio</button>
                   </div>
@@ -260,10 +297,41 @@
                         <th class="num">Score</th>
                         <th class="num">Ann. Return</th>
                         <th class="num">Ann. Vol</th>
+                        <th class="num">BL μ%</th>
                       </tr>
                     </thead>
                     <tbody id="portfolio-tbody"></tbody>
                   </table>
+                </div>
+
+                <h3 class="sub-heading">Ablation Backtest: Multi-Agent vs Single-Agent vs Benchmark</h3>
+                <p id="ablation-note" class="hint pit-note">Run portfolio builder to compare fixed-weight historical curves (indexed to 100).</p>
+                <figure class="chart-figure">
+                  <div id="equity-chart-host" class="chart-host"></div>
+                </figure>
+                <div tabindex="0" role="region" aria-label="Ablation summary metrics" class="table-wrapper table-spacer">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Portfolio</th>
+                        <th class="num">Total Ret</th>
+                        <th class="num">Ann. Vol</th>
+                        <th class="num">Sharpe</th>
+                        <th class="num">Max DD</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ablation-tbody"></tbody>
+                  </table>
+                </div>
+
+                <h3 class="sub-heading">Rolling Sharpe Ratio (Multi-Agent vs Equal-Weight)</h3>
+                <figure class="chart-figure">
+                  <div id="rolling-sharpe-host" class="chart-host"></div>
+                </figure>
+
+                <h3 class="sub-heading">Ledoit-Wolf Shrunk Correlation Matrix</h3>
+                <div tabindex="0" role="region" aria-label="Correlation matrix" class="table-wrapper">
+                  <table class="data-table corr-table" id="corr-table"></table>
                 </div>
               </div>
             </div>
@@ -274,7 +342,7 @@
   </main>
 
   <footer class="footer">
-    <p>AlphaConsensus &mdash; Built by Nalin &middot; Multi-Agent Financial Research &amp; BM25 RAG</p>
+    <p>AlphaConsensus &mdash; Built by Nalin &middot; Multi-Agent Financial Research, Hybrid RRF RAG &amp; Ledoit-Wolf / Black-Litterman</p>
   </footer>
 </body>
 </html>

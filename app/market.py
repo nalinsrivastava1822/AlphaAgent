@@ -19,6 +19,18 @@ NEGATIVE_WORDS = {
 }
 
 
+def ticker_currency(ticker: str) -> str:
+    return "INR" if ticker.strip().upper().endswith((".NS", ".BO")) else "USD"
+
+
+def currency_symbol(ticker: str) -> str:
+    return "₹" if ticker_currency(ticker) == "INR" else "$"
+
+
+def benchmark_symbol_for(ticker: str) -> str:
+    return "^NSEI" if ticker_currency(ticker) == "INR" else "SPY"
+
+
 def _seed_for_ticker(ticker: str) -> int:
     digest = hashlib.sha256(ticker.upper().encode("utf-8")).hexdigest()
     return int(digest[:8], 16)
@@ -97,12 +109,77 @@ def _generate_sample_news(ticker: str, return_30d: float) -> list[dict[str, Any]
     ]
 
 
+def _extract_safe_float(val: Any) -> float | None:
+    if isinstance(val, (int, float)) and math.isfinite(float(val)):
+        return round(float(val), 4)
+    return None
+
+
+def fetch_benchmark_ohlcv(ticker: str, allow_live: bool = True) -> dict[str, Any]:
+    """Fetch SPY or ^NSEI 6M daily history as a market benchmark for backtesting."""
+    bench_sym = benchmark_symbol_for(ticker)
+    ohlcv: list[dict[str, Any]] = []
+    source = "synthetic_fallback"
+
+    if allow_live:
+        try:
+            import yfinance as yf
+
+            hist = yf.Ticker(bench_sym).history(period="6mo", interval="1d")
+            if hist is not None and not hist.empty and len(hist) >= 30:
+                for dt_idx, row in hist.iterrows():
+                    ohlcv.append(
+                        {
+                            "date": dt_idx.strftime("%Y-%m-%d"),
+                            "close": round(float(row["Close"]), 2),
+                        }
+                    )
+                source = "yfinance_live"
+        except Exception:
+            pass
+
+    if not ohlcv:
+        ohlcv = [{"date": b["date"], "close": b["close"]} for b in _generate_synthetic_ohlcv(bench_sym)]
+        source = "synthetic_fallback"
+
+    return {"symbol": bench_sym, "source": source, "ohlcv": ohlcv}
+
+
+def fetch_fx_returns(pair: str = "USDINR=X", allow_live: bool = True) -> dict[str, Any]:
+    """Fetch daily FX returns (e.g. USD/INR) to normalize cross-market portfolio returns to USD."""
+    returns: dict[str, float] = {}
+    last_rate: float | None = None
+    source = "static_zero_drift_fallback"
+
+    if allow_live:
+        try:
+            import yfinance as yf
+
+            hist = yf.Ticker(pair).history(period="6mo", interval="1d")
+            if hist is not None and not hist.empty and len(hist) >= 15:
+                closes = [(dt_idx.strftime("%Y-%m-%d"), float(row["Close"])) for dt_idx, row in hist.iterrows()]
+                for i in range(1, len(closes)):
+                    prev_d, prev_p = closes[i - 1]
+                    curr_d, curr_p = closes[i]
+                    if prev_p > 0:
+                        returns[curr_d] = (curr_p - prev_p) / prev_p
+                last_rate = round(closes[-1][1], 4)
+                source = "yfinance_live"
+        except Exception:
+            pass
+
+    return {"pair": pair, "source": source, "last_rate": last_rate, "daily_returns": returns}
+
+
 def fetch_market_snapshot(ticker: str, allow_live: bool = True) -> dict[str, Any]:
-    """Fetch 6M daily OHLCV and news via yfinance, falling back cleanly if offline."""
+    """Fetch 6M daily OHLCV, valuation multiples, and news via yfinance, falling back cleanly offline."""
     sym = ticker.strip().upper()
     ohlcv: list[dict[str, Any]] = []
     news_items: list[dict[str, Any]] = []
-    fundamentals_info: dict[str, Any] = {}
+    fundamentals_info: dict[str, Any] = {
+        "currency": ticker_currency(sym),
+        "multiples_source": "unavailable_offline",
+    }
     data_source = "synthetic_fallback"
 
     if allow_live:
@@ -144,13 +221,30 @@ def fetch_market_snapshot(ticker: str, allow_live: bool = True) -> dict[str, Any
 
             info = getattr(tk, "info", None) or {}
             if isinstance(info, dict):
+                fcf = _extract_safe_float(info.get("freeCashflow"))
+                mcap = _extract_safe_float(info.get("marketCap"))
+                fcf_yield = round(fcf / mcap, 4) if (fcf is not None and mcap and mcap > 0) else None
+                ev_ebitda = _extract_safe_float(info.get("enterpriseToEbitda"))
+                trailing_pe = _extract_safe_float(info.get("trailingPE"))
+                forward_pe = _extract_safe_float(info.get("forwardPE"))
+                price_to_book = _extract_safe_float(info.get("priceToBook"))
+                has_multiples = any(
+                    v is not None for v in (trailing_pe, forward_pe, price_to_book, ev_ebitda, fcf_yield)
+                )
                 fundamentals_info = {
+                    "currency": str(info.get("currency") or ticker_currency(sym)),
                     "sector": info.get("sector"),
-                    "trailing_pe": info.get("trailingPE"),
-                    "forward_pe": info.get("forwardPE"),
-                    "profit_margins": info.get("profitMargins"),
-                    "revenue_growth": info.get("revenueGrowth"),
-                    "debt_to_equity": info.get("debtToEquity"),
+                    "trailing_pe": trailing_pe,
+                    "forward_pe": forward_pe,
+                    "price_to_book": price_to_book,
+                    "ev_to_ebitda": ev_ebitda,
+                    "fcf_yield": fcf_yield,
+                    "dividend_yield": _extract_safe_float(info.get("dividendYield")),
+                    "market_cap": mcap,
+                    "profit_margins": _extract_safe_float(info.get("profitMargins")),
+                    "revenue_growth": _extract_safe_float(info.get("revenueGrowth")),
+                    "debt_to_equity": _extract_safe_float(info.get("debtToEquity")),
+                    "multiples_source": "yfinance_live" if has_multiples else "unavailable",
                 }
         except Exception:
             pass
@@ -169,6 +263,7 @@ def fetch_market_snapshot(ticker: str, allow_live: bool = True) -> dict[str, Any
 
     return {
         "ticker": sym,
+        "currency": fundamentals_info.get("currency") or ticker_currency(sym),
         "data_source": data_source,
         "ohlcv": ohlcv,
         "valuation": valuation,
@@ -200,13 +295,11 @@ def compute_technical_indicators(
     ema20 = ema20_vals[-1]
     ema50 = ema50_vals[-1]
 
-    # Bollinger Bands (20, 2 sigma)
     bb_var = sum((x - sma20) ** 2 for x in window20) / max(1, len(window20))
     bb_std = math.sqrt(bb_var)
     bb_upper = sma20 + 2.0 * bb_std
     bb_lower = sma20 - 2.0 * bb_std
 
-    # ATR (14-day) using high/low/prev_close when OHLCV bars are provided
     if ohlcv and len(ohlcv) >= 2:
         trs: list[float] = []
         for i in range(1, len(ohlcv)):
@@ -224,7 +317,6 @@ def compute_technical_indicators(
     period_high = max(closes)
     period_low = min(closes)
 
-    # RSI (14-day Wilder smoothing)
     period = 14
     deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
     if len(deltas) < period:
@@ -243,7 +335,6 @@ def compute_technical_indicators(
             rs = avg_gain / avg_loss
             rsi14 = 100.0 - (100.0 / (1.0 + rs))
 
-    # MACD (12, 26, 9)
     ema12 = _ema_series(closes, 12)
     ema26 = _ema_series(closes, 26)
     macd_series = [a - b for a, b in zip(ema12, ema26)]
@@ -282,6 +373,8 @@ def compute_valuation_metrics(closes: list[float]) -> dict[str, Any]:
             "annualized_return": 0.0,
             "annualized_volatility": 0.0,
             "sharpe_ratio": 0.0,
+            "sortino_ratio": 0.0,
+            "var_95": 0.0,
             "max_drawdown": 0.0,
             "return_30d": 0.0,
             "period_return": 0.0,
